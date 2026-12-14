@@ -1,0 +1,635 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<title>Монетки</title>
+<meta name="theme-color" content="#14161c">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Монетки">
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icon-192.png">
+<style>
+:root{
+  --bg:#14161c; --panel:#1d2029; --panel2:#262a35; --text:#eef0f5; --muted:#8a90a0; --line:#2e3240;
+  --inc:#3fb67a; --acc:#e0a63a; --exp:#e8625a; --accent:#5b8def;
+  --safe-b: env(safe-area-inset-bottom, 0px); --safe-t: env(safe-area-inset-top, 0px);
+}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;min-height:100%;background:var(--bg);color:var(--text);font:15px/1.35 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif}
+body{overscroll-behavior:none;user-select:none;-webkit-user-select:none}
+input,select,button,textarea{font:inherit;color:inherit}
+#app{max-width:560px;margin:0 auto;min-height:100vh;min-height:100lvh;padding:calc(var(--safe-t) + 8px) 14px calc(72px + var(--safe-b))}
+header{display:flex;align-items:center;justify-content:space-between;padding:6px 2px 10px}
+header h1{font-size:20px;margin:0}
+.month{display:flex;align-items:center;gap:6px;color:var(--muted)}
+.month button{background:none;border:0;color:var(--muted);font-size:20px;padding:2px 8px;cursor:pointer}
+.summary{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-bottom:12px}
+.summary div{background:var(--panel);border-radius:12px;padding:8px 10px}
+.summary small{display:block;color:var(--muted);font-size:11px}
+.summary b{font-size:15px;white-space:nowrap}
+section.zone{background:var(--panel);border-radius:16px;padding:10px 10px 4px;margin-bottom:10px}
+section.zone h2{font-size:12px;text-transform:uppercase;letter-spacing:.06em;color:var(--muted);margin:2px 4px 6px;display:flex;justify-content:space-between}
+.coins{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:4px}
+.coin{min-width:0;display:flex;flex-direction:column;align-items:center;padding:6px 2px 8px;border-radius:12px;cursor:grab;touch-action:none;position:relative}
+.coin.drop-ok{background:var(--panel2);outline:2px dashed var(--accent)}
+.coin.drop-hover{background:#2f3a55}
+.coin.dim{opacity:.35}
+.disc{width:52px;height:52px;border-radius:50%;display:grid;place-items:center;font-size:24px;position:relative}
+.disc svg{position:absolute;inset:-4px;width:60px;height:60px;transform:rotate(-90deg)}
+.coin .nm{font-size:12px;margin-top:4px;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.coin .val{font-size:12px;color:var(--muted);white-space:nowrap}
+.coin .val.over{color:var(--exp)}
+.coin.add .disc{border:2px dashed var(--line);color:var(--muted);font-size:22px}
+.ghost{position:fixed;pointer-events:none;z-index:50;transform:translate(-50%,-50%) scale(1.15);opacity:.9;filter:drop-shadow(0 8px 16px #0008)}
+.hint{color:var(--muted);font-size:12px;text-align:center;margin:6px 0 0}
+nav{position:fixed;left:0;right:0;bottom:0;background:#181a21ee;backdrop-filter:blur(10px);border-top:1px solid var(--line);display:flex;justify-content:center;padding-bottom:var(--safe-b);z-index:20}
+nav button{flex:1;max-width:140px;background:none;border:0;color:var(--muted);padding:10px 0 8px;font-size:11px;cursor:pointer}
+nav button span{display:block;font-size:20px}
+nav button.on{color:var(--text)}
+.list{background:var(--panel);border-radius:16px;overflow:hidden}
+.day{color:var(--muted);font-size:12px;padding:12px 14px 4px;display:flex;justify-content:space-between}
+.row{display:flex;align-items:center;gap:10px;padding:9px 14px;border-top:1px solid var(--line);cursor:pointer}
+.row .ic{width:34px;height:34px;border-radius:50%;display:grid;place-items:center;font-size:17px;flex:none}
+.row .mid{flex:1;min-width:0}
+.row .mid div{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.row .mid small{color:var(--muted)}
+.row .amt{font-weight:600;white-space:nowrap}
+.empty{color:var(--muted);text-align:center;padding:40px 10px}
+.card{background:var(--panel);border-radius:16px;padding:14px;margin-bottom:10px}
+.card h3{margin:0 0 10px;font-size:14px;color:var(--muted);font-weight:500}
+.donut{display:flex;align-items:center;gap:16px}
+.donut svg{flex:none}
+.legend{flex:1;font-size:13px}
+.legend div{display:flex;align-items:center;gap:6px;margin:3px 0}
+.legend i{width:10px;height:10px;border-radius:50%;flex:none}
+.legend span{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.bar{height:6px;background:var(--panel2);border-radius:3px;overflow:hidden;margin-top:5px}
+.bar i{display:block;height:100%;border-radius:3px}
+.brow{margin:10px 0}
+.brow .t{display:flex;justify-content:space-between;font-size:13px}
+.brow .t small{color:var(--muted)}
+.set button,.btn{display:block;width:100%;text-align:left;background:var(--panel2);border:0;border-radius:10px;padding:12px;margin:6px 0;cursor:pointer}
+.btn.primary{background:var(--accent);text-align:center;font-weight:600}
+.btn.danger{color:var(--exp)}
+/* sheet */
+.overlay{position:fixed;inset:0;background:#0009;z-index:40;display:flex;align-items:flex-end;justify-content:center;animation:fade .15s}
+.sheet{background:var(--panel);width:100%;max-width:560px;border-radius:18px 18px 0 0;padding:16px 16px calc(16px + var(--safe-b));max-height:86vh;overflow:auto;animation:up .18s ease-out}
+.sheet .x{position:sticky;top:0;float:right;margin:-6px -6px 0 8px;width:34px;height:34px;border-radius:50%;border:0;background:var(--panel2);color:var(--muted);font-size:16px;cursor:pointer;z-index:2}
+.chips{display:flex;gap:4px;flex-wrap:wrap}
+.chips button{background:var(--panel2);border:0;border-radius:14px;padding:4px 9px;font-size:12px;color:var(--muted);cursor:pointer}
+.chips button.on{background:var(--accent);color:#fff}
+.card .hd{display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:10px;flex-wrap:wrap}
+.card .hd h3{margin:0}
+.stack{display:flex;height:14px;border-radius:7px;overflow:hidden;background:var(--panel2);margin:10px 0 6px}
+.stack i{display:block;height:100%}
+.note{font-size:13px;color:var(--muted);margin:6px 0}
+.note b{color:var(--text)}
+.tier{border-top:1px solid var(--line);padding:8px 0 4px}
+.tier .t{display:flex;justify-content:space-between;gap:8px;font-size:14px;margin:3px 0}
+.tier .t small{color:var(--muted);font-weight:400;font-size:12px}
+.tier .sub{font-size:13px;padding-left:10px;color:var(--text)}
+@keyframes up{from{transform:translateY(40px);opacity:0}}
+@keyframes fade{from{opacity:0}}
+.sheet h3{margin:0 0 12px;font-size:16px;display:flex;align-items:center;gap:8px}
+.flow{display:flex;align-items:center;justify-content:center;gap:12px;margin-bottom:12px}
+.flow .disc{width:44px;height:44px;font-size:20px}
+.flow small{display:block;text-align:center;font-size:12px;color:var(--muted);margin-top:3px}
+.amount{font-size:34px;font-weight:600;text-align:center;padding:6px;margin-bottom:8px;min-height:52px;word-break:break-all}
+.keys{display:grid;grid-template-columns:repeat(3,1fr);gap:6px}
+.keys button{background:var(--panel2);border:0;border-radius:12px;padding:15px 0;font-size:24px;cursor:pointer;touch-action:manipulation}
+.amount.pre{color:var(--muted)}
+.keys button:active{background:#343a49}
+.keys .ok{background:var(--accent);font-weight:600}
+.field{display:flex;flex-direction:column;gap:4px;margin:10px 0;font-size:12px;color:var(--muted)}
+.field input,.field select{background:var(--panel2);border:1px solid var(--line);border-radius:10px;padding:10px;font-size:15px;user-select:text;-webkit-user-select:text}
+.fr{display:flex;gap:8px}.fr .field{flex:1}
+.emojis{display:flex;flex-wrap:wrap;gap:4px}
+.emojis button{background:var(--panel2);border:2px solid transparent;border-radius:8px;font-size:20px;width:40px;height:40px;cursor:pointer}
+.emojis button.on{border-color:var(--accent)}
+.colors{display:flex;flex-wrap:wrap;gap:6px}
+.colors button{width:28px;height:28px;border-radius:50%;border:2px solid transparent;cursor:pointer}
+.colors button.on{border-color:#fff}
+.targets{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:4px}
+.toast{position:fixed;left:50%;top:calc(var(--safe-t) + 10px);transform:translateX(-50%);background:#333a4a;padding:8px 14px;border-radius:20px;z-index:60;font-size:13px;animation:fade .2s;display:flex;align-items:center;gap:12px;max-width:92vw;box-shadow:0 6px 20px #0007}
+.toast span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.toast button{background:none;border:0;color:#8fb2ff;font-weight:700;font-size:14px;padding:4px 2px;cursor:pointer;flex:none}
+</style>
+</head>
+<body>
+<div id="app"></div>
+<nav id="nav">
+  <button data-tab="home" class="on"><span>🪙</span>Главная</button>
+  <button data-tab="history"><span>🧾</span>История</button>
+  <button data-tab="stats"><span>📊</span>Отчёты</button>
+  <button data-tab="settings"><span>⚙️</span>Настройки</button>
+</nav>
+<script>
+'use strict';
+const KEY = 'coinbox.v1';
+const EMOJIS = ['💼','💰','🎁','📈','🏦','💳','💵','🐷','🏠','🍔','🛒','🎉','❤️','🙋','👨‍👩‍👧','🚗','🚌','⛽','💊','👕','📱','🎮','✈️','📚','☕','🐶','💡','🎓','🏋️','💇','🍷','🎬','🧾','🔧','🎂','🌐'];
+const COLORS = ['#3fb67a','#2bb3a3','#5b8def','#8b6cf0','#d06ce0','#e8625a','#f08a3c','#e0a63a','#c9b23a','#7a8599'];
+const TYPE = {income:{t:'Доходы',c:'var(--inc)'}, account:{t:'Счета',c:'var(--acc)'}, expense:{t:'Расходы',c:'var(--exp)'}};
+const uid = () => Math.random().toString(36).slice(2,10);
+
+const SCHEMA = 5;
+const EXPENSES = [ // базовые категории для нового пользователя, без лимитов
+  ['Продукты','🛒','#f08a3c'],
+  ['Кафе и рестораны','🍔','#e0a63a'],
+  ['Транспорт','🚌','#5b8def'],
+  ['Дом и коммуналка','🏠','#2bb3a3'],
+  ['Здоровье','💊','#e8625a'],
+  ['Одежда','👕','#8b6cf0'],
+  ['Развлечения','🎉','#c9b23a'],
+  ['Подарки','🎁','#d06ce0'],
+];
+function defaults(){
+  return {
+    schema: SCHEMA,
+    currency:'₸',
+    items:[
+      {id:uid(), type:'income', name:'Зарплата', icon:'💼', color:'#3fb67a'},
+      {id:uid(), type:'income', name:'Прочее', icon:'💰', color:'#2bb3a3'},
+      {id:uid(), type:'account', name:'Карта', icon:'💳', color:'#e0a63a', initial:0},
+      {id:uid(), type:'account', name:'Наличные', icon:'💵', color:'#c9b23a', initial:0},
+      ...EXPENSES.map(([name, icon, color]) => ({id:uid(), type:'expense', name, icon, color, budget:0})),
+    ],
+    tx:[]
+  };
+}
+let S;
+try { S = JSON.parse(localStorage.getItem(KEY)) } catch(e) {}
+if (!S || !S.items) S = defaults();
+if ((S.schema||1) < SCHEMA) { S.schema = SCHEMA; localStorage.setItem(KEY, JSON.stringify(S)); }
+const save = () => localStorage.setItem(KEY, JSON.stringify(S));
+
+let tab = 'home';
+let cur = new Date(); cur = new Date(cur.getFullYear(), cur.getMonth(), 1);
+const MONTHS = ['Январь','Февраль','Март','Апрель','Май','Июнь','Июль','Август','Сентябрь','Октябрь','Ноябрь','Декабрь'];
+
+const $ = (s, r=document) => r.querySelector(s);
+const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const fmt = n => { const r = Math.round(n*100)/100; return r.toLocaleString('ru-RU',{maximumFractionDigits:2}) + ' ' + S.currency; };
+const short = n => { const a=Math.abs(n), s=n<0?'−':''; if(a>=1e6) return s+(+(a/1e6).toFixed(a>=1e7?0:1))+'M'; if(a>=1e4) return s+Math.round(a/1e3)+'k'; return s+Math.round(a).toLocaleString('ru-RU'); };
+const exact = n => (n<0?'−':'') + Math.round(Math.abs(n)).toLocaleString('ru-RU');
+const tile = (label, n, color, attr='') => { const t = exact(n); return `<div ${attr}><small>${label}</small><b style="color:${color};font-size:${t.length>10?13:15}px">${t}</b></div>`; };
+const item = id => S.items.find(i => i.id === id);
+const inMonth = (t, m=cur) => { const d = new Date(t.date); return d.getFullYear()===m.getFullYear() && d.getMonth()===m.getMonth(); };
+const todayStr = () => { const d=new Date(); return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0'); };
+
+function balance(acc){
+  let b = +acc.initial || 0;
+  for (const t of S.tx){ if (t.to===acc.id) b += t.amount; if (t.from===acc.id) b -= t.amount; }
+  return b;
+}
+function monthSum(id, dir){ // dir: 'from' or 'to'
+  return S.tx.filter(t => t[dir]===id && inMonth(t)).reduce((a,t)=>a+t.amount,0);
+}
+function coinValue(i){
+  if (i.type==='account') return balance(i);
+  if (i.type==='income') return monthSum(i.id,'from');
+  return monthSum(i.id,'to') - monthSum(i.id,'from'); // расход минус возвраты
+}
+function canMove(from, to){
+  if (!from || !to || from.id===to.id) return false;
+  return (from.type==='income' && to.type==='account') ||
+         (from.type==='account' && (to.type==='account' || to.type==='expense')) ||
+         (from.type==='expense' && to.type==='account'); // возврат
+}
+const isRefund = (from, to) => from?.type==='expense' && to?.type==='account';
+
+function toast(msg, undo){
+  document.querySelectorAll('.toast').forEach(x => x.remove());
+  const t = document.createElement('div'); t.className = 'toast';
+  t.innerHTML = `<span></span>${undo ? '<button>Отменить</button>' : ''}`;
+  t.firstChild.textContent = msg;
+  if (undo) t.querySelector('button').onclick = () => { t.remove(); undo(); save(); render(); toast('Отменено'); };
+  document.body.appendChild(t); setTimeout(() => t.remove(), undo ? 6000 : 1800);
+}
+
+/* ---------- render ---------- */
+function render(){
+  document.querySelectorAll('#nav button').forEach(b => b.classList.toggle('on', b.dataset.tab===tab));
+  ({home:renderHome, history:renderHistory, stats:renderStats, settings:renderSettings})[tab]();
+}
+function monthHeader(title){
+  return `<header><h1>${title}</h1><div class="month"><button data-m="-1">‹</button><span>${MONTHS[cur.getMonth()]} ${cur.getFullYear()}</span><button data-m="1">›</button></div></header>`;
+}
+function bindMonth(){
+  document.querySelectorAll('[data-m]').forEach(b => b.onclick = () => { cur = new Date(cur.getFullYear(), cur.getMonth() + +b.dataset.m, 1); render(); });
+}
+// ожидаемая сумма дохода: первая зарплата отличается, дальше — обычная
+function expected(i, m=cur){
+  if (!i.plan) return 0;
+  if (!i.firstPlan) return i.plan;
+  const before = S.tx.some(t => t.from===i.id && new Date(t.date) < m);
+  return before ? i.plan : i.firstPlan;
+}
+function nextAmount(i){ return !i.plan ? 0 : (i.firstPlan && !S.tx.some(t => t.from===i.id)) ? i.firstPlan : i.plan; }
+function target(i){ return i.type==='expense' ? (i.budget||0) : i.type==='income' ? expected(i) : 0; }
+function ring(i, value){
+  const goal = target(i);
+  if (!goal) return '';
+  const p = Math.min(value / goal, 1), C = 2*Math.PI*27;
+  if (p <= 0) return `<svg viewBox="0 0 60 60"><circle cx="30" cy="30" r="27" fill="none" stroke="#ffffff1a" stroke-width="3"/></svg>`;
+  const col = i.type==='expense' && value > goal ? 'var(--exp)' : '#ffffffcc';
+  return `<svg viewBox="0 0 60 60"><circle cx="30" cy="30" r="27" fill="none" stroke="#ffffff1a" stroke-width="3"/><circle cx="30" cy="30" r="27" fill="none" stroke="${col}" stroke-width="3" stroke-linecap="round" stroke-dasharray="${C*p} ${C}"/></svg>`;
+}
+function coinHTML(i){
+  const v = coinValue(i);
+  let sub = short(v);
+  let over = false;
+  if (target(i)){ sub = short(v)+' / '+short(target(i)); over = i.type==='expense' && v > target(i); }
+  return `<div class="coin" data-id="${i.id}"><div class="disc" style="background:${i.color}">${ring(i,v)}${i.icon}</div><div class="nm">${esc(i.name)}</div><div class="val ${over?'over':''}">${sub}</div></div>`;
+}
+function renderHome(){
+  const inc = S.items.filter(i=>i.type==='income').reduce((a,i)=>a+coinValue(i),0);
+  const exp = S.items.filter(i=>i.type==='expense').reduce((a,i)=>a+coinValue(i),0);
+  const bal = S.items.filter(i=>i.type==='account').reduce((a,i)=>a+balance(i),0);
+  let h = monthHeader('Монетки');
+  h += `<div class="summary">${tile('Доход',inc,'var(--inc)')}${tile('Баланс',bal,'var(--text)')}${tile('Расход ›',exp,'var(--exp)','data-exps style="cursor:pointer"')}</div>`;
+  for (const type of ['income','account','expense']){
+    const its = S.items.filter(i=>i.type===type);
+    h += `<section class="zone"><h2 ${type==='expense'?'data-exps style="cursor:pointer"':''}><span style="color:${TYPE[type].c}">${TYPE[type].t}</span>${type==='expense'?`<span>${exp>0?'−':''}${exact(exp)} ›</span>`:''}</h2><div class="coins">${its.map(coinHTML).join('')}<div class="coin add" data-add="${type}"><div class="disc">+</div><div class="nm">&nbsp;</div></div></div></section>`;
+  }
+  if (!S.tx.length && !S.welcomed) h += `<div class="card" id="welcome"><h3>👋 Добро пожаловать</h3><div class="note">Это базовые категории — нажми на монетку, чтобы переименовать, задать лимит или удалить. «+» — добавить свою. У зарплаты можно указать ожидаемую сумму.<br>Все данные хранятся только на этом телефоне.</div><button class="btn" id="wok" style="text-align:center">Понятно</button></div>`;
+  h += `<p class="hint">Перетащи монетку: доход → счёт → расход. Расход → счёт — возврат. Нажми на монетку — меню.</p>`;
+  $('#app').innerHTML = h;
+  bindMonth();
+  document.querySelectorAll('[data-add]').forEach(b => b.onclick = () => editItem(null, b.dataset.add));
+  document.querySelectorAll('[data-exps]').forEach(b => b.onclick = expenseSummary);
+  const wk = $('#wok'); if (wk) wk.onclick = () => { S.welcomed = true; save(); render(); };
+  document.querySelectorAll('.coin[data-id]').forEach(bindDrag);
+}
+
+/* ---------- drag & drop ---------- */
+function bindDrag(el){
+  el.addEventListener('pointerdown', e => {
+    if (e.button && e.button!==0) return;
+    const from = item(el.dataset.id);
+    const sx = e.clientX, sy = e.clientY;
+    let ghost = null, hover = null;
+    const targets = [...document.querySelectorAll('.coin[data-id]')];
+    const move = ev => {
+      if (!ghost){
+        if (Math.hypot(ev.clientX-sx, ev.clientY-sy) < 8) return;
+        ghost = el.querySelector('.disc').cloneNode(true); ghost.classList.add('ghost'); document.body.appendChild(ghost);
+        targets.forEach(t => { const ok = canMove(from, item(t.dataset.id)); t.classList.toggle('drop-ok', ok); t.classList.toggle('dim', !ok && t!==el); });
+        if (navigator.vibrate) navigator.vibrate(10);
+      }
+      ghost.style.left = ev.clientX+'px'; ghost.style.top = ev.clientY+'px';
+      const under = document.elementFromPoint(ev.clientX, ev.clientY)?.closest('.coin[data-id]');
+      const h = under && canMove(from, item(under.dataset.id)) ? under : null;
+      if (h !== hover){ hover?.classList.remove('drop-hover'); h?.classList.add('drop-hover'); hover = h; }
+    };
+    const up = () => {
+      window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', up); window.removeEventListener('pointercancel', up);
+      targets.forEach(t => t.classList.remove('drop-ok','dim','drop-hover'));
+      if (ghost){ ghost.remove(); if (hover) { const to = item(hover.dataset.id); isRefund(from, to) ? confirmRefund(from, to) : txSheet({from:from.id, to:to.id}); } }
+      else coinMenu(from);
+    };
+    window.addEventListener('pointermove', move); window.addEventListener('pointerup', up); window.addEventListener('pointercancel', up);
+  });
+}
+
+/* ---------- sheets ---------- */
+function sheet(html, onMount){
+  const o = document.createElement('div'); o.className='overlay';
+  o.innerHTML = `<div class="sheet"><button class="x" aria-label="Закрыть">✕</button>${html}</div>`;
+  o.addEventListener('click', e => { if (e.target===o) o.remove(); });
+  document.body.appendChild(o);
+  const close = () => o.remove();
+  o.querySelector('.x').onclick = close;
+  onMount && onMount(o.firstChild, close);
+  return close;
+}
+function expenseSummary(){
+  const rows = S.items.filter(i=>i.type==='expense').map(i=>({i, v:coinValue(i)})).sort((a,b)=>b.v-a.v);
+  const total = rows.reduce((a,x)=>a+x.v,0), budget = rows.reduce((a,x)=>a+(x.i.budget||0),0);
+  let h = `<h3>Расходы · ${MONTHS[cur.getMonth()]} ${cur.getFullYear()}</h3>
+    <div style="display:flex;justify-content:space-between;align-items:baseline;margin-bottom:6px"><b style="font-size:24px;color:var(--exp)">−${exact(total)} ${S.currency}</b>${budget?`<small style="color:var(--muted)">из ${exact(budget)}</small>`:''}</div>
+    <div class="list" style="background:var(--panel2);margin:0 -4px">`;
+  for (const x of rows){
+    const over = x.i.budget && x.v > x.i.budget;
+    h += `<div class="row" data-cat="${x.i.id}"><div class="ic" style="background:${x.i.color}">${x.i.icon}</div><div class="mid"><div>${esc(x.i.name)}</div>${x.i.budget?`<small style="${over?'color:var(--exp)':''}">${over?'перерасход '+exact(x.v-x.i.budget):'осталось '+exact(x.i.budget-x.v)} из ${exact(x.i.budget)}</small>`:''}</div><div class="amt" style="color:${x.v?'var(--text)':'var(--muted)'}">${x.v?'−':''}${exact(x.v)}</div></div>`;
+  }
+  h += `</div><div class="hint" style="margin-top:10px">Нажми на категорию — откроются её операции</div>`;
+  sheet(h, (el, close) => el.querySelectorAll('[data-cat]').forEach(r => r.onclick = () => { close(); histFilter = r.dataset.cat; tab='history'; render(); }));
+}
+function coinMenu(i){
+  const v = coinValue(i);
+  const label = i.type==='account' ? 'Баланс' : i.type==='income' ? 'Получено за месяц' : 'Потрачено за месяц';
+  const targets = i.type==='expense' ? [] : S.items.filter(t => canMove(i,t) && !isRefund(i,t));
+  const sources = S.items.filter(s => canMove(s,i) && !isRefund(s,i));
+  const pick = (list) => `<div class="targets">${list.map(t=>`<div class="coin" data-pick="${t.id}"><div class="disc" style="background:${t.color}">${t.icon}</div><div class="nm">${esc(t.name)}</div></div>`).join('')}</div>`;
+  let body = `<h3><span class="disc" style="background:${i.color};width:32px;height:32px;font-size:16px;display:grid;place-items:center;border-radius:50%">${i.icon}</span>${esc(i.name)}</h3>
+    <div style="color:var(--muted);font-size:13px">${label}</div><div style="font-size:24px;font-weight:600;margin-bottom:8px">${fmt(v)}</div>`;
+  if (i.type==='income' && i.plan) body += `<div style="color:var(--muted);font-size:13px;margin-bottom:8px">Ожидается в этом месяце: ${fmt(expected(i))}${i.firstPlan && !S.tx.some(t=>t.from===i.id) ? ' (первая зарплата), дальше '+fmt(i.plan) : ''}</div>`;
+  if (i.type==='expense' && i.budget) body += `<div style="color:var(--muted);font-size:13px;margin-bottom:8px">Бюджет ${fmt(i.budget)} · осталось ${fmt(i.budget - v)}</div>`;
+  if (targets.length) body += `<div class="field">${i.type==='income'?'Зачислить на':'Перевести / потратить на'}</div>` + pick(targets);
+  else if (sources.length) body += `<div class="field">Оплатить с</div>` + pick(sources);
+  if (i.type==='expense') body += `<button class="btn" data-act="refund">↩️ Возврат денег на счёт</button>`;
+  body += `<button class="btn" data-act="hist">🧾 Операции</button><button class="btn" data-act="edit">✏️ Изменить</button>`;
+  sheet(body, (el, close) => {
+    el.querySelectorAll('[data-pick]').forEach(p => p.onclick = () => { close(); targets.length ? txSheet({from:i.id, to:p.dataset.pick}) : txSheet({from:p.dataset.pick, to:i.id}); });
+    el.querySelector('[data-act=edit]').onclick = () => { close(); editItem(i); };
+    const rf = el.querySelector('[data-act=refund]'); if (rf) rf.onclick = () => { close(); refundPick(i); };
+    el.querySelector('[data-act=hist]').onclick = () => { close(); histFilter = i.id; tab='history'; render(); };
+  });
+}
+
+function refundPick(i){
+  const accs = S.items.filter(a => a.type==='account');
+  sheet(`<h3>↩️ Возврат из «${esc(i.name)}»</h3><div class="field">На какой счёт вернулись деньги?</div>
+    <div class="targets">${accs.map(t=>`<div class="coin" data-pick="${t.id}"><div class="disc" style="background:${t.color}">${t.icon}</div><div class="nm">${esc(t.name)}</div></div>`).join('')}</div>`,
+    (el, close) => el.querySelectorAll('[data-pick]').forEach(p => p.onclick = () => { close(); txSheet({from:i.id, to:p.dataset.pick}); }));
+}
+function confirmRefund(from, to){
+  sheet(`<h3>↩️ Оформить возврат?</h3>
+    <div style="color:var(--muted);font-size:14px;margin-bottom:10px">Деньги вернутся из «${esc(from.name)}» обратно на «${esc(to.name)}», а расход по категории уменьшится. Например, если сервис сделал возврат или тебе отдали часть денег.</div>
+    <button class="btn primary" id="yes">Да, это возврат</button><button class="btn" id="no" style="text-align:center">Отмена</button>`,
+    (el, close) => { el.querySelector('#yes').onclick = () => { close(); txSheet({from:from.id, to:to.id}); }; el.querySelector('#no').onclick = close; });
+}
+function txSheet(t){
+  const edit = !!t.id;
+  const from = item(t.from), to = item(t.to);
+  let digits = String(Math.round(edit ? t.amount : (from.type==='income' ? nextAmount(from) : 0)) || '');
+  let fresh = !!digits; // подставленная сумма: первая цифра её заменит
+  const disc = x => `<div><div class="disc" style="background:${x.color}">${x.icon}</div><small>${esc(x.name)}</small></div>`;
+  const keys = ['1','2','3','4','5','6','7','8','9','000','0','⌫'];
+  const refund = isRefund(from, to);
+  const html = `${refund ? '<h3 style="justify-content:center;color:var(--inc)">↩️ Возврат</h3>' : ''}<div class="flow">${disc(from)}<span style="font-size:22px;color:var(--muted)">→</span>${disc(to)}</div>
+    <div class="amount" id="amt">0</div>
+    <div class="fr"><label class="field">Дата<input type="date" id="date" value="${edit ? t.date : todayStr()}"></label>
+    <label class="field">Комментарий<input id="note" value="${esc(t.note||'')}" placeholder="необязательно"></label></div>
+    <div class="keys">${keys.map(k=>`<button data-k="${k}">${k}</button>`).join('')}</div>
+    <button class="btn primary" id="ok" style="margin-top:10px">${edit?'Сохранить':refund?'Вернуть':'Готово'}</button>
+    ${edit?'<button class="btn danger" id="del" style="text-align:center">Удалить операцию</button>':''}`;
+  sheet(html, (el, close) => {
+    const amt = el.querySelector('#amt');
+    const show = () => { amt.textContent = (+digits || 0).toLocaleString('ru-RU') + ' ' + S.currency; amt.classList.toggle('pre', fresh); };
+    const press = k => {
+      if (k==='⌫') { digits = fresh ? '' : digits.slice(0,-1); }
+      else { if (fresh) digits = ''; digits = (digits + k).replace(/^0+/, '').slice(0, 12); }
+      fresh = false; show();
+    };
+    show();
+    el.querySelectorAll('[data-k]').forEach(b => b.onclick = () => press(b.dataset.k));
+    const submit = () => {
+      const amount = +digits || 0;
+      if (!(amount > 0)) { toast('Введи сумму'); return; }
+      const rec = {id: t.id || uid(), from:t.from, to:t.to, amount, date: el.querySelector('#date').value || todayStr(), note: el.querySelector('#note').value.trim(), ts: t.ts || Date.now()};
+      if (edit) { const k = S.tx.findIndex(x=>x.id===t.id), prev = S.tx[k]; S.tx[k] = rec;
+        save(); close(); render(); toast('Сохранено', () => { const j = S.tx.findIndex(x=>x.id===rec.id); if (j>=0) S.tx[j] = prev; }); }
+      else { S.tx.push(rec);
+        save(); close(); render(); toast(`${refund?'↩️ ':''}${from.name} → ${to.name}: ${fmt(amount)}`, () => { S.tx = S.tx.filter(x=>x.id!==rec.id); }); }
+    };
+    el.querySelector('#ok').onclick = submit;
+    if (edit) el.querySelector('#del').onclick = () => { if (confirm('Удалить операцию?')) { const old = S.tx.find(x=>x.id===t.id); S.tx = S.tx.filter(x=>x.id!==t.id); save(); close(); render(); toast('Операция удалена', () => { S.tx.push(old); }); } };
+    const onKey = e => {
+      if (!document.body.contains(el)) return window.removeEventListener('keydown', onKey);
+      if (e.target.tagName==='INPUT') { if (e.key==='Enter') submit(); return; }
+      if (/^\d$/.test(e.key)) press(e.key);
+      else if (e.key==='Backspace') press('⌫');
+      else if (e.key==='Enter') submit();
+      else if (e.key==='Escape') close();
+    };
+    window.addEventListener('keydown', onKey);
+  });
+}
+
+function editItem(i, type){
+  const isNew = !i;
+  const it = i ? {...i} : {type, name:'', icon: type==='income'?'💰':type==='account'?'🏦':'🧾', color: type==='income'?'#3fb67a':type==='account'?'#e0a63a':'#5b8def'};
+  const names = {income:'доход', account:'счёт', expense:'категорию'};
+  const html = `<h3>${isNew ? 'Новый '+(it.type==='expense'?'расход':names[it.type]) : 'Изменить'}</h3>
+    <label class="field">Название<input id="nm" value="${esc(it.name)}" maxlength="24"></label>
+    ${it.type==='expense' ? `<label class="field">Бюджет в месяц (${S.currency}, 0 — без лимита)<input id="bd" inputmode="decimal" value="${it.budget||''}"></label>` : ''}
+    ${it.type==='income' ? `<label class="field">Ожидаемая сумма в месяц (${S.currency}, 0 — не задано)<input id="pl" inputmode="decimal" value="${it.plan||''}"></label>${it.firstPlan && !S.tx.some(t=>t.from===it.id) ? `<label class="field">Первая выплата (${S.currency})<input id="fpl" inputmode="decimal" value="${it.firstPlan}"></label>` : ''}` : ''}
+    ${it.type==='account' ? `<label class="field">Начальный баланс (${S.currency})<input id="ini" inputmode="decimal" value="${it.initial||''}"></label>` : ''}
+    <div class="field">Иконка</div><div class="emojis">${EMOJIS.map(e=>`<button data-e="${e}" class="${e===it.icon?'on':''}">${e}</button>`).join('')}</div>
+    <div class="field">Цвет</div><div class="colors">${COLORS.map(c=>`<button data-c="${c}" style="background:${c}" class="${c===it.color?'on':''}"></button>`).join('')}</div>
+    <button class="btn primary" id="ok" style="margin-top:14px">Сохранить</button>
+    ${isNew ? '' : '<button class="btn danger" id="del" style="text-align:center">Удалить</button>'}`;
+  sheet(html, (el, close) => {
+    el.querySelectorAll('[data-e]').forEach(b => b.onclick = () => { it.icon=b.dataset.e; el.querySelectorAll('[data-e]').forEach(x=>x.classList.toggle('on',x===b)); });
+    el.querySelectorAll('[data-c]').forEach(b => b.onclick = () => { it.color=b.dataset.c; el.querySelectorAll('[data-c]').forEach(x=>x.classList.toggle('on',x===b)); });
+    if (isNew) setTimeout(()=>el.querySelector('#nm').focus(), 200);
+    el.querySelector('#ok').onclick = () => {
+      it.name = el.querySelector('#nm').value.trim(); if (!it.name) { toast('Введи название'); return; }
+      const num = s => parseFloat(String(s).replace(/\s/g,'').replace(',','.')) || 0;
+      if (it.type==='expense') it.budget = num(el.querySelector('#bd').value);
+      if (it.type==='account') it.initial = num(el.querySelector('#ini').value);
+      if (it.type==='income') { it.plan = num(el.querySelector('#pl').value); const f = el.querySelector('#fpl'); if (f) it.firstPlan = num(f.value); }
+      if (isNew) { it.id = uid(); S.items.push(it); } else S.items[S.items.findIndex(x=>x.id===it.id)] = it;
+      save(); close(); render();
+    };
+    if (!isNew) el.querySelector('#del').onclick = () => {
+      const n = S.tx.filter(t=>t.from===it.id||t.to===it.id).length;
+      if (!confirm(n ? `Удалить «${it.name}» и ${n} связанных операций?` : `Удалить «${it.name}»?`)) return;
+      S.items = S.items.filter(x=>x.id!==it.id); S.tx = S.tx.filter(t=>t.from!==it.id && t.to!==it.id);
+      save(); close(); render();
+    };
+  });
+}
+
+/* ---------- history ---------- */
+let histFilter = null;
+function renderHistory(){
+  let list = S.tx.filter(t => inMonth(t) && (!histFilter || t.from===histFilter || t.to===histFilter));
+  list.sort((a,b) => b.date.localeCompare(a.date) || b.ts - a.ts);
+  let h = monthHeader('История');
+  if (histFilter && item(histFilter)) h += `<div class="card" style="display:flex;justify-content:space-between;align-items:center;padding:10px 14px">Фильтр: ${item(histFilter).icon} ${esc(item(histFilter).name)}<button class="btn" id="clr" style="width:auto;margin:0;padding:6px 10px">✕</button></div>`;
+  if (!list.length) h += `<div class="list"><div class="empty">Нет операций за этот месяц</div></div>`;
+  else {
+    h += '<div class="list">';
+    let day = null;
+    for (const t of list){
+      if (t.date !== day){
+        day = t.date;
+        const d = new Date(day+'T00:00');
+        const spent = list.filter(x=>x.date===day).reduce((a,x)=>a + (item(x.to)?.type==='expense' ? x.amount : item(x.from)?.type==='expense' ? -x.amount : 0),0);
+        h += `<div class="day"><span>${d.toLocaleDateString('ru-RU',{weekday:'short',day:'numeric',month:'long'})}</span><span>${spent>0?'−'+fmt(spent):spent<0?'+'+fmt(-spent):''}</span></div>`;
+      }
+      const f = item(t.from), to = item(t.to);
+      if (!f || !to) continue;
+      const rf = isRefund(f, to);
+      const sign = f.type==='income' || rf ? '+' : to.type==='expense' ? '−' : '';
+      const col = f.type==='income' || rf ? 'var(--inc)' : to.type==='expense' ? 'var(--text)' : 'var(--muted)';
+      const main = rf ? f : to.type==='expense' ? to : f.type==='income' ? f : to;
+      h += `<div class="row" data-tx="${t.id}"><div class="ic" style="background:${main.color}">${main.icon}</div><div class="mid"><div>${rf?'↩️ Возврат: ':''}${esc(f.name)} → ${esc(to.name)}</div><small>${esc(t.note||'')}</small></div><div class="amt" style="color:${col}">${sign}${fmt(t.amount)}</div></div>`;
+    }
+    h += '</div>';
+  }
+  $('#app').innerHTML = h;
+  bindMonth();
+  const c = $('#clr'); if (c) c.onclick = () => { histFilter=null; render(); };
+  document.querySelectorAll('[data-tx]').forEach(r => r.onclick = () => txSheet(S.tx.find(t=>t.id===r.dataset.tx)));
+}
+
+/* ---------- stats ---------- */
+let trendRange = '1m', smallOpen = false, opsAll = false;
+function renderStats(){
+  const exps = S.items.filter(i=>i.type==='expense').map(i=>({i, v:coinValue(i)}));
+  const total = exps.reduce((a,x)=>a+x.v,0);
+  const inc = S.items.filter(i=>i.type==='income').reduce((a,i)=>a+coinValue(i),0);
+  const budget = exps.reduce((a,x)=>a+(x.i.budget||0),0);
+  let h = monthHeader('Отчёты');
+  h += `<div class="summary">${tile('Доход',inc,'var(--inc)')}${tile('Расход',total,'var(--exp)')}${tile('Итог',inc-total,'var(--text)')}</div>`;
+  const planInc = S.items.filter(i=>i.type==='income').reduce((a,i)=>a+expected(i),0);
+  if (planInc || budget){
+    const diff = planInc - budget;
+    h += `<div class="card"><h3>План на месяц</h3>
+      <div class="brow"><div class="t"><span>Ожидаемый доход</span><span>${fmt(planInc)}</span></div></div>
+      <div class="brow"><div class="t"><span>Сумма бюджетов</span><span>${fmt(budget)}</span></div></div>
+      <div class="brow"><div class="t"><b>${diff>=0?'Останется':'Не хватает'}</b><b style="color:${diff>=0?'var(--inc)':'var(--exp)'}">${fmt(Math.abs(diff))}</b></div></div></div>`;
+  }
+  // куда ушли деньги
+  const nzw = exps.filter(x=>x.v>0).sort((a,b)=>b.v-a.v);
+  if (inc || total){
+    const base = Math.max(inc, total), left = inc - total;
+    const top3 = nzw.slice(0,3), top3sum = top3.reduce((a,x)=>a+x.v,0);
+    const over = nzw.filter(x=>x.i.budget && x.v > x.i.budget).map(x=>({...x, o:x.v-x.i.budget})).sort((a,b)=>b.o-a.o);
+    const overSum = over.reduce((a,x)=>a+x.o,0);
+    const pc = v => Math.round(v/base*100), pt = v => Math.round(v/total*100);
+    const TIERS = [['🔴 Крупные', 100000, Infinity, 'категории от 100 000'], ['🟡 Средние', 30000, 100000, 'от 30 000 до 100 000'], ['🟢 Мелкие', 0, 30000, 'до 30 000']];
+    h += `<div class="card"><h3>Куда ушли деньги</h3>
+      <div class="note">Пришло <b style="color:var(--inc)">${fmt(inc)}</b>, потрачено <b style="color:var(--exp)">${fmt(total)}</b>${inc?` (${Math.round(total/inc*100)}%)`:''}, ${left>=0?'осталось':'не хватило'} <b>${fmt(Math.abs(left))}</b>.</div>
+      <div class="stack">${nzw.map(x=>`<i style="width:${x.v/base*100}%;background:${x.i.color}"></i>`).join('')}${left>0?`<i style="width:${left/base*100}%;background:#ffffff22"></i>`:''}</div>
+      ${TIERS.map(([name, lo, hi, hint]) => { const g = nzw.filter(x => x.v >= lo && x.v < hi); if (!g.length) return '';
+          const gs = g.reduce((a,x)=>a+x.v,0);
+          return `<div class="tier"><div class="t"><b>${name}</b><b>−${exact(gs)}</b></div><div class="t" style="margin-top:-2px"><small>${hint}</small><small>${pt(gs)}% расходов</small></div>
+            ${g.map(x=>`<div class="t sub"><span>${x.i.icon} ${esc(x.i.name)}</span><span>−${exact(x.v)} <small>· ${pt(x.v)}%</small></span></div>`).join('')}</div>`; }).join('')}
+      ${left>0?`<div class="tier"><div class="t"><b style="color:var(--muted)">⬜ Осталось</b><b>${exact(left)}</b></div><div class="t" style="margin-top:-2px"><small></small><small>${pc(left)}% дохода</small></div></div>`:''}
+      ${top3.length>1&&total?`<div class="note" style="margin-top:12px">💡 <b>${top3.map(x=>esc(x.i.name)).join(', ')}</b> — это <b>${fmt(top3sum)}</b>, ${Math.round(top3sum/total*100)}% всех расходов.</div>`:''}
+      ${overSum?`<div class="note">⚠️ Сверх лимитов потрачено <b style="color:var(--exp)">${fmt(overSum)}</b>: ${over.slice(0,4).map(x=>`${esc(x.i.name)} +${exact(x.o)}`).join(', ')}.</div>`:''}
+      </div>`;
+  }
+  // крупные операции
+  const ops = S.tx.filter(t=>inMonth(t) && item(t.to)?.type==='expense').sort((a,b)=>b.amount-a.amount);
+  if (ops.length){
+    const LIM = 10000, big = ops.filter(t=>t.amount>=LIM), small = ops.filter(t=>t.amount<LIM);
+    const opRow = t => { const c = item(t.to), d = new Date(t.date+'T00:00');
+      return `<div class="row" data-tx="${t.id}" style="padding:8px 0"><div class="ic" style="background:${c.color}">${c.icon}</div><div class="mid"><div>${esc(t.note||c.name)}</div><small>${t.note?esc(c.name)+' · ':''}${d.toLocaleDateString('ru-RU',{day:'numeric',month:'short'})}</small></div><div class="amt">−${exact(t.amount)}</div></div>`; };
+    const showBig = opsAll ? big : big.slice(0,10);
+    h += `<div class="card"><h3>Крупные операции</h3>${showBig.map(opRow).join('')}`;
+    if (big.length > showBig.length) h += `<button class="btn" id="opsMore" style="text-align:center">Показать ещё ${big.length-showBig.length}</button>`;
+    if (small.length){
+      const byCat = {}; small.forEach(t => { (byCat[t.to] ||= {n:0,v:0}); byCat[t.to].n++; byCat[t.to].v += t.amount; });
+      const sv = small.reduce((a,t)=>a+t.amount,0);
+      h += `<div class="row" id="smallTgl" style="padding:8px 0"><div class="ic" style="background:var(--panel2)">🪙</div><div class="mid"><div>Мелкие, до ${exact(LIM)}</div><small>${small.length} операций · ${smallOpen?'свернуть':'нажми, чтобы раскрыть'}</small></div><div class="amt">−${exact(sv)}</div></div>`;
+      if (smallOpen) h += Object.entries(byCat).sort((a,b)=>b[1].v-a[1].v).map(([id,x]) => { const c = item(id);
+        return `<div class="row" data-cat="${id}" style="padding:6px 0 6px 20px"><div class="ic" style="background:${c.color};width:28px;height:28px;font-size:14px">${c.icon}</div><div class="mid"><div>${esc(c.name)}</div><small>${x.n} шт</small></div><div class="amt" style="font-weight:500">−${exact(x.v)}</div></div>`; }).join('');
+    }
+    h += `</div>`;
+  }
+  // donut
+  const nz = exps.filter(x=>x.v>0).sort((a,b)=>b.v-a.v);
+  h += `<div class="card"><h3>Расходы по категориям</h3>`;
+  if (!total) h += `<div class="empty" style="padding:20px">Пока нет расходов</div>`;
+  else {
+    const R=60, C=2*Math.PI*R; let off=0;
+    let arcs = nz.map(x => { const len = C*x.v/total; const s=`<circle cx="80" cy="80" r="${R}" fill="none" stroke="${x.i.color}" stroke-width="22" stroke-dasharray="${Math.max(len-1.5,0.5)} ${C}" stroke-dashoffset="${-off}"/>`; off+=len; return s; }).join('');
+    h += `<div class="donut"><svg width="160" height="160" viewBox="0 0 160 160"><g transform="rotate(-90 80 80)">${arcs}</g><text x="80" y="76" text-anchor="middle" fill="var(--muted)" font-size="11">расходы</text><text x="80" y="94" text-anchor="middle" fill="var(--text)" font-size="${exact(total).length>9?13:15}" font-weight="600">${exact(total)}</text></svg>
+      <div class="legend">${nz.map(x=>`<div><i style="background:${x.i.color}"></i><span>${x.i.icon} ${esc(x.i.name)}</span><b>${Math.round(x.v/total*100)}%</b></div>`).join('')}</div></div>`;
+  }
+  h += `</div>`;
+  // budgets
+  h += `<div class="card"><h3>Бюджеты${budget?` · ${exact(total)} из ${exact(budget)}`:''}</h3>`;
+  for (const x of [...exps].sort((a,b)=>b.v-a.v)){
+    const b = x.i.budget || 0;
+    const p = b ? Math.min(x.v/b*100,100) : 0;
+    const col = b && x.v > b ? 'var(--exp)' : x.i.color;
+    h += `<div class="brow"><div class="t"><span>${x.i.icon} ${esc(x.i.name)}</span><span>${fmt(x.v)}${b?` <small>/ ${short(b)}</small>`:''}</span></div>${b?`<div class="bar"><i style="width:${p}%;background:${col}"></i></div>`:''}</div>`;
+  }
+  h += `</div>`;
+  // динамика за период
+  const RANGES = [['1w','1н'],['2w','2н'],['1m','1м'],['3m','3м'],['6m','6м'],['1y','1г']];
+  const today = new Date(); today.setHours(0,0,0,0);
+  const addD = (d,n) => { const x = new Date(d); x.setDate(x.getDate()+n); return x; };
+  const ds = d => d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');
+  let buckets = [];
+  if (trendRange==='1w' || trendRange==='2w'){ const n = trendRange==='1w'?7:14; for (let k=n-1;k>=0;k--){ const a = addD(today,-k); buckets.push({a, b:addD(a,1), l:String(a.getDate())}); } }
+  else if (trendRange==='1m' || trendRange==='3m'){ const n = trendRange==='1m'?4:13; for (let k=n-1;k>=0;k--){ const b = addD(today,1-7*k), a = addD(b,-7); buckets.push({a, b, l:a.getDate()+'.'+String(a.getMonth()+1).padStart(2,'0')}); } }
+  else { const n = trendRange==='6m'?6:12; for (let k=n-1;k>=0;k--){ const a = new Date(today.getFullYear(), today.getMonth()-k, 1); buckets.push({a, b:new Date(a.getFullYear(), a.getMonth()+1, 1), l:MONTHS[a.getMonth()].slice(0,3)}); } }
+  const sign = t => item(t.to)?.type==='expense' ? t.amount : item(t.from)?.type==='expense' ? -t.amount : 0;
+  const inR = (t,a,b) => t.date >= ds(a) && t.date < ds(b);
+  const data = buckets.map(k => ({l:k.l,
+    inc: S.tx.filter(t=>inR(t,k.a,k.b) && item(t.from)?.type==='income').reduce((a,t)=>a+t.amount,0),
+    exp: S.tx.filter(t=>inR(t,k.a,k.b)).reduce((a,t)=>a+sign(t),0)}));
+  const pA = buckets[0].a, pB = buckets[buckets.length-1].b;
+  const pInc = data.reduce((a,d)=>a+d.inc,0), pExp = data.reduce((a,d)=>a+d.exp,0);
+  const pCats = {}; S.tx.filter(t=>inR(t,pA,pB)).forEach(t => { const v = sign(t); if (v) { const id = v>0 ? t.to : t.from; pCats[id] = (pCats[id]||0) + v; } });
+  const pTop = Object.entries(pCats).filter(([,v])=>v>0).sort((a,b)=>b[1]-a[1]).slice(0,3);
+  const mx = Math.max(1, ...data.flatMap(d=>[d.inc,d.exp]));
+  const n = data.length, slot = 290/n, bw = Math.min(16, slot*0.38), every = Math.ceil(n/7);
+  h += `<div class="card"><div class="hd"><h3>Динамика</h3><div class="chips">${RANGES.map(([k,l])=>`<button data-range="${k}" class="${k===trendRange?'on':''}">${l}</button>`).join('')}</div></div>
+    <div class="note">${pA.toLocaleDateString('ru-RU',{day:'numeric',month:'short'})} — ${addD(pB,-1).toLocaleDateString('ru-RU',{day:'numeric',month:'short',year:'numeric'})}: доход <b style="color:var(--inc)">${exact(pInc)}</b>, расход <b style="color:var(--exp)">${exact(pExp)}</b></div>
+    <svg viewBox="0 0 300 130" width="100%">${data.map((d,k)=>{
+      const x = 5 + k*slot + slot/2, hi = Math.max(d.inc,0)/mx*100, he = Math.max(d.exp,0)/mx*100;
+      return `<rect x="${x-bw-1}" y="${105-hi}" width="${bw}" height="${hi}" rx="2" fill="var(--inc)"/><rect x="${x+1}" y="${105-he}" width="${bw}" height="${he}" rx="2" fill="var(--exp)"/>${(n-1-k)%every===0?`<text x="${x}" y="122" text-anchor="middle" fill="var(--muted)" font-size="10">${d.l}</text>`:''}`;
+    }).join('')}</svg><div class="legend" style="display:flex;gap:14px"><div><i style="background:var(--inc)"></i>Доход</div><div><i style="background:var(--exp)"></i>Расход</div></div>
+    ${pTop.length?`<div class="note" style="margin-top:8px">Больше всего за период: ${pTop.map(([id,v])=>`${item(id).icon} ${esc(item(id).name)} <b>−${exact(v)}</b>`).join(', ')}</div>`:''}</div>`;
+  $('#app').innerHTML = h;
+  bindMonth();
+  document.querySelectorAll('[data-range]').forEach(b => b.onclick = () => { trendRange = b.dataset.range; render(); });
+  document.querySelectorAll('#app [data-tx]').forEach(r => r.onclick = () => txSheet(S.tx.find(t=>t.id===r.dataset.tx)));
+  document.querySelectorAll('#app [data-cat]').forEach(r => r.onclick = () => { histFilter = r.dataset.cat; tab='history'; render(); });
+  const st = $('#smallTgl'); if (st) st.onclick = () => { smallOpen = !smallOpen; render(); };
+  const om = $('#opsMore'); if (om) om.onclick = () => { opsAll = true; render(); };
+}
+
+/* ---------- settings ---------- */
+function renderSettings(){
+  $('#app').innerHTML = `<header><h1>Настройки</h1></header>
+  <div class="card set">
+    <label class="field">Валюта<select id="cur">${['₸','₽','сом','$','€','₴','сўм'].map(c=>`<option ${c===S.currency?'selected':''}>${c}</option>`).join('')}</select></label>
+  </div>
+  <div class="card set"><h3>Данные</h3>
+    <div style="color:var(--muted);font-size:13px">Всё хранится только на этом устройстве. Делай резервную копию время от времени.</div>
+    <button id="exp">⬇️ Экспорт (JSON)</button>
+    <button id="csv">📄 Экспорт операций (CSV)</button>
+    <button id="imp">⬆️ Импорт из JSON</button>
+    <button id="rst" class="danger">🗑 Сбросить всё</button>
+    <input type="file" id="file" accept="application/json,.json" hidden>
+  </div>
+  <div class="card"><h3>Установить как приложение</h3><div style="font-size:13px;color:var(--muted)">
+    iPhone: Safari → «Поделиться» → «На экран Домой».<br>Android: Chrome → ⋮ → «Установить приложение».</div></div>`;
+  $('#cur').onchange = e => { S.currency = e.target.value; save(); };
+  const dl = (name, text, type) => { const a=document.createElement('a'); a.href=URL.createObjectURL(new Blob([text],{type})); a.download=name; a.click(); setTimeout(()=>URL.revokeObjectURL(a.href),1000); };
+  $('#exp').onclick = () => dl(`coinbox-${todayStr()}.json`, JSON.stringify(S,null,1), 'application/json');
+  $('#csv').onclick = () => {
+    const q = s => '"'+String(s).replace(/"/g,'""')+'"';
+    const rows = [['Дата','Откуда','Куда','Сумма','Комментарий'].join(';')].concat(
+      [...S.tx].sort((a,b)=>a.date.localeCompare(b.date)).map(t=>[t.date, q(item(t.from)?.name||''), q(item(t.to)?.name||''), String(t.amount).replace('.',','), q(t.note||'')].join(';')));
+    dl(`coinbox-${todayStr()}.csv`, '﻿'+rows.join('\n'), 'text/csv');
+  };
+  $('#imp').onclick = () => $('#file').click();
+  $('#file').onchange = async e => {
+    try { const d = JSON.parse(await e.target.files[0].text()); if (!d.items || !d.tx) throw 0; if (!confirm('Заменить текущие данные импортом?')) return; S = d; save(); toast('Импортировано'); render(); }
+    catch(_) { toast('Не удалось прочитать файл'); }
+  };
+  $('#rst').onclick = () => { if (confirm('Удалить все данные и начать заново?')) { S = defaults(); save(); toast('Сброшено'); render(); } };
+}
+
+document.querySelectorAll('#nav button').forEach(b => b.onclick = () => { tab = b.dataset.tab; if (tab!=='history') histFilter=null; render(); window.scrollTo(0,0); });
+render();
+if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
+  navigator.serviceWorker.register('sw.js', {updateViaCache: 'none'}).then(reg => {
+    // проверяем обновления при каждом возврате в приложение
+    document.addEventListener('visibilitychange', () => { if (!document.hidden) reg.update().catch(()=>{}); });
+  });
+  // новая версия установилась — перезагружаемся, если не открыт ввод операции
+  let reloaded = false; const hadController = !!navigator.serviceWorker.controller; // при самой первой установке не перезагружаем
+  navigator.serviceWorker.addEventListener('controllerchange', () => {
+    if (reloaded || !hadController) return;
+    if (document.querySelector('.overlay')) return;
+    reloaded = true; location.reload();
+  });
+}
+</script>
+</body>
+</html>
