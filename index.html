@@ -147,6 +147,9 @@ const EXPENSES = [ // базовые категории для нового по
   ['Подарки','🎁','#d06ce0'],
 ];
 function defaults(){
+  const d = defaultsRaw(); d.salaryId = d.items[0].id; return d;
+}
+function defaultsRaw(){
   return {
     schema: SCHEMA,
     currency:'₸',
@@ -164,10 +167,22 @@ let S;
 try { S = JSON.parse(localStorage.getItem(KEY)) } catch(e) {}
 if (!S || !S.items) S = defaults();
 if ((S.schema||1) < SCHEMA) { S.schema = SCHEMA; localStorage.setItem(KEY, JSON.stringify(S)); }
+// какой доход — зарплата (с неё начинается новый месяц) и на какой счёт она приходит
+function fixSalary(){ if (S.salaryId !== undefined) return;
+  const incs = S.items.filter(i => i.type==='income');
+  const sal = incs.find(i => i.plan > 0) || incs.find(i => /зарплат/i.test(i.name));
+  S.salaryId = sal ? sal.id : null;
+  if (sal){
+    const cnt = {}; S.tx.filter(t => t.from===sal.id).forEach(t => cnt[t.to] = (cnt[t.to]||0) + 1);
+    const best = Object.entries(cnt).sort((a,b) => b[1]-a[1])[0];
+    if (best) S.salaryAcc = best[0];
+  }
+  localStorage.setItem(KEY, JSON.stringify(S));
+}
+fixSalary();
 const save = () => localStorage.setItem(KEY, JSON.stringify(S));
 
 let tab = 'home';
-let cur = new Date(); cur = new Date(cur.getFullYear(), cur.getMonth(), 1);
 const MONTHS = ['Январь','Февраль','Март','Апрель','Май','Июнь','Июль','Август','Сентябрь','Октябрь','Ноябрь','Декабрь'];
 
 const $ = (s, r=document) => r.querySelector(s);
@@ -177,8 +192,44 @@ const short = n => { const a=Math.abs(n), s=n<0?'−':''; if(a>=1e6) return s+(+
 const exact = n => (n<0?'−':'') + Math.round(Math.abs(n)).toLocaleString('ru-RU');
 const tile = (label, n, color, attr='') => { const t = exact(n); return `<div ${attr}><small>${label}</small><b style="color:${color};font-size:${t.length>10?13:15}px">${t}</b></div>`; };
 const item = id => S.items.find(i => i.id === id);
-const inMonth = (t, m=cur) => { const d = new Date(t.date); return d.getFullYear()===m.getFullYear() && d.getMonth()===m.getMonth(); };
-const todayStr = () => { const d=new Date(); return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0'); };
+const ymd = d => d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');
+const todayStr = () => ymd(new Date());
+const pd = s => new Date(s+'T00:00');
+const addDay = (s, n) => { const d = pd(s); d.setDate(d.getDate()+n); return ymd(d); };
+const addMon = (s, n) => { const d = pd(s), x = new Date(d.getFullYear(), d.getMonth()+n, 1); x.setDate(Math.min(d.getDate(), new Date(x.getFullYear(), x.getMonth()+1, 0).getDate())); return ymd(x); };
+
+/* ---------- периоды: от зарплаты до зарплаты ---------- */
+const salaryItem = () => S.items.find(i => i.id===S.salaryId && i.type==='income');
+function paydays(){ // дни зарплаты; выплаты в пределах 10 дней — один и тот же месяц
+  const sal = salaryItem(); if (!sal) return [];
+  const days = [...new Set(S.tx.filter(t => t.from===sal.id).map(t => t.date))].sort();
+  const out = [];
+  for (const d of days) if (!out.length || d >= addDay(out[out.length-1], 10)) out.push(d);
+  return out;
+}
+function periodOf(d){
+  const P = paydays();
+  const x = pd(d), cal = {a: ymd(new Date(x.getFullYear(), x.getMonth(), 1)), b: ymd(new Date(x.getFullYear(), x.getMonth()+1, 1))};
+  if (!P.length) return cal;
+  if (d < P[0]) { if (cal.b > P[0]) cal.b = P[0]; return cal; }
+  let k = P.length-1; while (P[k] > d) k--;
+  if (k < P.length-1) return {a:P[k], b:P[k+1]};
+  // последний период длится, пока не придёт следующая зарплата
+  let end = addMon(P[k], 1); const t = todayStr(); if (end <= t) end = addDay(t, 1);
+  if (d < end) return {a:P[k], b:end, open:true};
+  let a = end; while (addMon(a, 1) <= d) a = addMon(a, 1);
+  return {a, b:addMon(a, 1)};
+}
+function periodLabel(p){
+  const A = pd(p.a), f = (x, m='short') => x.toLocaleDateString('ru-RU', {day:'numeric', month:m}).replace('.', '');
+  if (A.getDate()===1 && p.b===ymd(new Date(A.getFullYear(), A.getMonth()+1, 1))) return MONTHS[A.getMonth()]+' '+A.getFullYear();
+  if (p.open) return 'с '+f(A, 'long');
+  return f(A)+' — '+f(pd(addDay(p.b, -1)));
+}
+let viewing = null; // null — текущий период, иначе любой день внутри просматриваемого
+let cur = periodOf(todayStr());
+const isNow = () => { const t = todayStr(); return t >= cur.a && t < cur.b; };
+const inMonth = t => t.date >= cur.a && t.date < cur.b;
 
 function balance(acc){
   let b = +acc.initial || 0;
@@ -212,20 +263,24 @@ function toast(msg, undo){
 
 /* ---------- render ---------- */
 function render(){
+  cur = periodOf(viewing || todayStr());
   document.querySelectorAll('#nav button').forEach(b => b.classList.toggle('on', b.dataset.tab===tab));
   ({home:renderHome, history:renderHistory, stats:renderStats, settings:renderSettings})[tab]();
 }
 function monthHeader(title){
-  return `<header><h1>${title}</h1><div class="month"><button data-m="-1">‹</button><span>${MONTHS[cur.getMonth()]} ${cur.getFullYear()}</span><button data-m="1">›</button></div></header>`;
+  return `<header><h1>${title}</h1><div class="month"><button data-m="-1">‹</button><span>${periodLabel(cur)}</span><button data-m="1">›</button></div></header>`;
 }
 function bindMonth(){
-  document.querySelectorAll('[data-m]').forEach(b => b.onclick = () => { cur = new Date(cur.getFullYear(), cur.getMonth() + +b.dataset.m, 1); render(); });
+  document.querySelectorAll('[data-m]').forEach(b => b.onclick = () => {
+    const d = +b.dataset.m < 0 ? addDay(cur.a, -1) : cur.b, t = todayStr();
+    const p = periodOf(d); viewing = t >= p.a && t < p.b ? null : d; render();
+  });
 }
 // ожидаемая сумма дохода: первая зарплата отличается, дальше — обычная
-function expected(i, m=cur){
+function expected(i){
   if (!i.plan) return 0;
   if (!i.firstPlan) return i.plan;
-  const before = S.tx.some(t => t.from===i.id && new Date(t.date) < m);
+  const before = S.tx.some(t => t.from===i.id && t.date < cur.a);
   return before ? i.plan : i.firstPlan;
 }
 function nextAmount(i){ return !i.plan ? 0 : (i.firstPlan && !S.tx.some(t => t.from===i.id)) ? i.firstPlan : i.plan; }
@@ -242,7 +297,8 @@ function coinHTML(i){
   const v = coinValue(i);
   let sub = short(v);
   let over = false;
-  if (target(i)){ sub = short(v)+' / '+short(target(i)); over = i.type==='expense' && v > target(i); }
+  if (i.type==='expense' && target(i)){ sub = short(v)+' / '+short(target(i)); over = v > target(i); }
+  if (i.type==='income' && !v && target(i) && cur.b > todayStr()) sub = `<span style="opacity:.6">ждём ${short(target(i))}</span>`;
   return `<div class="coin" data-id="${i.id}"><div class="disc" style="background:${i.color}">${ring(i,v)}${i.icon}</div><div class="nm">${esc(i.name)}</div><div class="val ${over?'over':''}">${sub}</div></div>`;
 }
 function renderHome(){
@@ -309,7 +365,7 @@ function sheet(html, onMount){
 function expenseSummary(){
   const rows = S.items.filter(i=>i.type==='expense').map(i=>({i, v:coinValue(i)})).sort((a,b)=>b.v-a.v);
   const total = rows.reduce((a,x)=>a+x.v,0), budget = rows.reduce((a,x)=>a+(x.i.budget||0),0);
-  let h = `<h3>Расходы · ${MONTHS[cur.getMonth()]} ${cur.getFullYear()}</h3>
+  let h = `<h3>Расходы · ${periodLabel(cur)}</h3>
     <div style="display:flex;justify-content:space-between;align-items:baseline;margin-bottom:6px"><b style="font-size:24px;color:var(--exp)">−${exact(total)} ${S.currency}</b>${budget?`<small style="color:var(--muted)">из ${exact(budget)}</small>`:''}</div>
     <div class="list" style="background:var(--panel2);margin:0 -4px">`;
   for (const x of rows){
@@ -327,9 +383,12 @@ function coinMenu(i){
   const pick = (list) => `<div class="targets">${list.map(t=>`<div class="coin" data-pick="${t.id}"><div class="disc" style="background:${t.color}">${t.icon}</div><div class="nm">${esc(t.name)}</div></div>`).join('')}</div>`;
   let body = `<h3><span class="disc" style="background:${i.color};width:32px;height:32px;font-size:16px;display:grid;place-items:center;border-radius:50%">${i.icon}</span>${esc(i.name)}</h3>
     <div style="color:var(--muted);font-size:13px">${label}</div><div style="font-size:24px;font-weight:600;margin-bottom:8px">${fmt(v)}</div>`;
-  if (i.type==='income' && i.plan) body += `<div style="color:var(--muted);font-size:13px;margin-bottom:8px">Ожидается в этом месяце: ${fmt(expected(i))}${i.firstPlan && !S.tx.some(t=>t.from===i.id) ? ' (первая зарплата), дальше '+fmt(i.plan) : ''}</div>`;
+  const isSal = i.id===S.salaryId;
+  if (isSal) body += salaryBlock(i);
+  else if (i.type==='income' && i.plan) body += `<div style="color:var(--muted);font-size:13px;margin-bottom:8px">Ожидается в этом месяце: ${fmt(expected(i))}</div>`;
   if (i.type==='expense' && i.budget) body += `<div style="color:var(--muted);font-size:13px;margin-bottom:8px">Бюджет ${fmt(i.budget)} · осталось ${fmt(i.budget - v)}</div>`;
-  if (targets.length) body += `<div class="field">${i.type==='income'?'Зачислить на':'Перевести / потратить на'}</div>` + pick(targets);
+  if (isSal) body += `<button class="btn" data-act="manual">✍️ Другая сумма, дата или счёт</button>`;
+  else if (targets.length) body += `<div class="field">${i.type==='income'?'＋ Добавить поступление — на какой счёт?':'Перевести / потратить на'}</div>` + pick(targets);
   else if (sources.length) body += `<div class="field">Оплатить с</div>` + pick(sources);
   if (i.type==='expense') body += `<button class="btn" data-act="refund">↩️ Возврат денег на счёт</button>`;
   body += `<button class="btn" data-act="hist">🧾 Операции</button><button class="btn" data-act="edit">✏️ Изменить</button>`;
@@ -337,8 +396,60 @@ function coinMenu(i){
     el.querySelectorAll('[data-pick]').forEach(p => p.onclick = () => { close(); targets.length ? txSheet({from:i.id, to:p.dataset.pick}) : txSheet({from:p.dataset.pick, to:i.id}); });
     el.querySelector('[data-act=edit]').onclick = () => { close(); editItem(i); };
     const rf = el.querySelector('[data-act=refund]'); if (rf) rf.onclick = () => { close(); refundPick(i); };
+    if (isSal) bindSalary(el, close, i);
     el.querySelector('[data-act=hist]').onclick = () => { close(); histFilter = i.id; tab='history'; render(); };
   });
+}
+
+/* ---------- зарплата ---------- */
+function salaryAcc(){ const a = item(S.salaryAcc); return a && a.type==='account' ? a : null; }
+const dayLong = s => pd(s).toLocaleDateString('ru-RU', {day:'numeric', month:'long'});
+function salaryBlock(i){
+  const got = S.tx.filter(t => t.from===i.id && inMonth(t)).sort((a,b) => a.date.localeCompare(b.date));
+  const sum = got.reduce((a,t) => a+t.amount, 0), amt = nextAmount(i), acc = salaryAcc();
+  let h = '';
+  if (got.length) h += `<div class="card" style="background:var(--panel2);margin:0 0 10px;padding:10px 12px;display:flex;justify-content:space-between;align-items:center;gap:8px">
+    <div><span style="color:var(--inc)">✓</span> Получена ${dayLong(got[0].date)}<br><b>${fmt(sum)}</b></div>
+    ${isNow() ? '<button class="btn" data-act="unpay" style="width:auto;margin:0;padding:6px 12px">Отменить</button>' : ''}</div>`;
+  if (!isNow()){
+    if (!got.length && cur.a <= todayStr()) h += `<div class="hint" style="text-align:left;margin:0 0 10px">В этом месяце зарплаты не было</div>`;
+    return h;
+  }
+  const last = paydays().slice(-1)[0], next = got.length && last ? addDay(last, 10) : null;
+  if (next && todayStr() < next)
+    h += `<div class="hint" style="text-align:left;margin:0 0 10px">Следующую зарплату можно будет отметить с ${dayLong(next)}, чтобы случайно не нажать дважды.</div>`;
+  else
+    h += `<button class="btn primary" data-act="pay" style="text-align:center">💼 ${got.length ? 'Пришла новая зарплата' : 'Зарплата поступила'}${amt ? ' · '+exact(amt)+' '+S.currency : ''}</button>
+      <div class="hint" style="margin:-2px 0 10px">${acc ? `на ${acc.icon} ${esc(acc.name)} · <u data-act="acc" style="cursor:pointer">изменить счёт</u>` : 'при первом нажатии выберешь счёт'} · с этого дня начнётся новый месяц</div>`;
+  return h;
+}
+function pickAccount(title, note, then){
+  const accs = S.items.filter(a => a.type==='account');
+  sheet(`<h3>${title}</h3>${note ? `<div class="field">${note}</div>` : ''}
+    <div class="targets">${accs.map(t=>`<div class="coin" data-pick="${t.id}"><div class="disc" style="background:${t.color}">${t.icon}</div><div class="nm">${esc(t.name)}</div></div>`).join('')}</div>`,
+    (el, close) => el.querySelectorAll('[data-pick]').forEach(p => p.onclick = () => { close(); then(item(p.dataset.pick)); }));
+}
+function bindSalary(el, close, i){
+  const pay = acc => {
+    const amt = nextAmount(i);
+    if (!amt) { txSheet({from:i.id, to:acc.id}); return; }
+    const rec = {id:uid(), from:i.id, to:acc.id, amount:amt, date:todayStr(), note:'', ts:Date.now()};
+    S.tx.push(rec); viewing = null; save(); render();
+    toast(`💼 +${exact(amt)} на «${acc.name}». Начался новый месяц`, () => { S.tx = S.tx.filter(x => x.id!==rec.id); });
+  };
+  const remember = then => acc => { S.salaryAcc = acc.id; save(); then(acc); };
+  const b = el.querySelector('[data-act=pay]');
+  if (b) b.onclick = () => { close(); const acc = salaryAcc(); acc ? pay(acc) : pickAccount('Куда приходит зарплата?', 'Запомню этот счёт, потом можно поменять', remember(pay)); };
+  const ch = el.querySelector('[data-act=acc]');
+  if (ch) ch.onclick = () => { close(); pickAccount('Куда приходит зарплата?', 'Запомню этот счёт', remember(() => coinMenu(i))); };
+  el.querySelector('[data-act=manual]').onclick = () => { close(); pickAccount('Зарплата — на какой счёт?', 'Дальше можно указать сумму и дату', acc => txSheet({from:i.id, to:acc.id})); };
+  const un = el.querySelector('[data-act=unpay]');
+  if (un) un.onclick = () => {
+    const got = S.tx.filter(t => t.from===i.id && inMonth(t));
+    if (!confirm(`Отменить зарплату ${fmt(got.reduce((a,t)=>a+t.amount,0))}? Деньги уйдут со счёта, месяц вернётся к предыдущему.`)) return;
+    S.tx = S.tx.filter(t => !got.includes(t)); viewing = null; save(); close(); render();
+    toast('Зарплата отменена', () => { S.tx.push(...got); });
+  };
 }
 
 function refundPick(i){
@@ -409,6 +520,7 @@ function editItem(i, type){
     <label class="field">Название<input id="nm" value="${esc(it.name)}" maxlength="24"></label>
     ${it.type==='expense' ? `<label class="field">Бюджет в месяц (${S.currency}, 0 — без лимита)<input id="bd" inputmode="decimal" value="${it.budget||''}"></label>` : ''}
     ${it.type==='income' ? `<label class="field">Ожидаемая сумма в месяц (${S.currency}, 0 — не задано)<input id="pl" inputmode="decimal" value="${it.plan||''}"></label>${it.firstPlan && !S.tx.some(t=>t.from===it.id) ? `<label class="field">Первая выплата (${S.currency})<input id="fpl" inputmode="decimal" value="${it.firstPlan}"></label>` : ''}` : ''}
+    ${it.type==='income' ? `<label style="display:flex;gap:10px;align-items:center;margin:10px 0;font-size:14px"><input type="checkbox" id="sal" ${S.salaryId && S.salaryId===it.id?'checked':''} style="width:20px;height:20px;accent-color:var(--inc)">Это зарплата — с неё начинается новый месяц</label>` : ''}
     ${it.type==='account' ? `<label class="field">Начальный баланс (${S.currency})<input id="ini" inputmode="decimal" value="${it.initial||''}"></label>` : ''}
     <div class="field">Иконка</div><div class="emojis">${EMOJIS.map(e=>`<button data-e="${e}" class="${e===it.icon?'on':''}">${e}</button>`).join('')}</div>
     <div class="field">Цвет</div><div class="colors">${COLORS.map(c=>`<button data-c="${c}" style="background:${c}" class="${c===it.color?'on':''}"></button>`).join('')}</div>
@@ -425,6 +537,8 @@ function editItem(i, type){
       if (it.type==='account') it.initial = num(el.querySelector('#ini').value);
       if (it.type==='income') { it.plan = num(el.querySelector('#pl').value); const f = el.querySelector('#fpl'); if (f) it.firstPlan = num(f.value); }
       if (isNew) { it.id = uid(); S.items.push(it); } else S.items[S.items.findIndex(x=>x.id===it.id)] = it;
+      const sl = el.querySelector('#sal');
+      if (sl) { if (sl.checked) S.salaryId = it.id; else if (S.salaryId===it.id) S.salaryId = null; }
       save(); close(); render();
     };
     if (!isNew) el.querySelector('#del').onclick = () => {
@@ -609,7 +723,7 @@ function renderSettings(){
   };
   $('#imp').onclick = () => $('#file').click();
   $('#file').onchange = async e => {
-    try { const d = JSON.parse(await e.target.files[0].text()); if (!d.items || !d.tx) throw 0; if (!confirm('Заменить текущие данные импортом?')) return; S = d; save(); toast('Импортировано'); render(); }
+    try { const d = JSON.parse(await e.target.files[0].text()); if (!d.items || !d.tx) throw 0; if (!confirm('Заменить текущие данные импортом?')) return; S = d; fixSalary(); save(); toast('Импортировано'); render(); }
     catch(_) { toast('Не удалось прочитать файл'); }
   };
   $('#rst').onclick = () => { if (confirm('Удалить все данные и начать заново?')) { S = defaults(); save(); toast('Сброшено'); render(); } };
