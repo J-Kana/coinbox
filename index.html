@@ -200,12 +200,12 @@ const addMon = (s, n) => { const d = pd(s), x = new Date(d.getFullYear(), d.getM
 
 /* ---------- периоды: от зарплаты до зарплаты ---------- */
 const salaryItem = () => S.items.find(i => i.id===S.salaryId && i.type==='income');
-function paydays(){ // дни зарплаты; выплаты в пределах 10 дней — один и тот же месяц
+function paydays(){ // дни зарплаты: нажатия кнопки «Зарплата поступила» + старые зарплаты (до кнопки)
   const sal = salaryItem(); if (!sal) return [];
-  const days = [...new Set(S.tx.filter(t => t.from===sal.id).map(t => t.date))].sort();
-  const out = [];
-  for (const d of days) if (!out.length || d >= addDay(out[out.length-1], 10)) out.push(d);
-  return out;
+  const st = S.tx.filter(t => t.from===sal.id);
+  const old = [...new Set(st.filter(t => t.payday===undefined).map(t => t.date))].sort(), out = [];
+  for (const d of old) if (!out.length || d >= addDay(out[out.length-1], 10)) out.push(d); // старые части одной зарплаты — один месяц
+  return [...new Set([...out, ...st.filter(t => t.payday===true).map(t => t.date)])].sort();
 }
 function periodOf(d){
   const P = paydays();
@@ -387,7 +387,7 @@ function coinMenu(i){
   if (isSal) body += salaryBlock(i);
   else if (i.type==='income' && i.plan) body += `<div style="color:var(--muted);font-size:13px;margin-bottom:8px">Ожидается в этом месяце: ${fmt(expected(i))}</div>`;
   if (i.type==='expense' && i.budget) body += `<div style="color:var(--muted);font-size:13px;margin-bottom:8px">Бюджет ${fmt(i.budget)} · осталось ${fmt(i.budget - v)}</div>`;
-  if (isSal && isNow()) body += `<button class="btn" data-act="manual">✍️ Другая сумма, дата или счёт</button>`;
+  if (isSal && isNow()) body += `<button class="btn" data-act="manual">✍️ Добавить к этой зарплате (часть, другой счёт)</button>`;
   else if (i.type==='income') body += `<button class="btn primary" data-act="addinc" style="text-align:center">＋ Добавить деньги</button>`;
   else if (targets.length) body += `<div class="field">Перевести / потратить на</div>` + pick(targets);
   else if (sources.length) body += `<div class="field">Оплатить с</div>` + pick(sources);
@@ -420,11 +420,7 @@ function salaryBlock(i){
       <button class="btn primary" data-act="gonow" style="text-align:center">Перейти в текущий месяц</button>`;
     return h;
   }
-  const last = paydays().slice(-1)[0], next = got.length && last ? addDay(last, 10) : null;
-  if (next && todayStr() < next)
-    h += `<div class="hint" style="text-align:left;margin:0 0 10px">Следующую зарплату можно будет отметить с ${dayLong(next)}, чтобы случайно не нажать дважды.</div>`;
-  else
-    h += `<button class="btn primary" data-act="pay" style="text-align:center">💼 ${got.length ? 'Пришла новая зарплата' : 'Зарплата поступила'}${amt ? ' · '+exact(amt)+' '+S.currency : ''}</button>
+  h += `<button class="btn primary" data-act="pay" style="text-align:center">💼 ${got.length ? 'Пришла новая зарплата' : 'Зарплата поступила'}${amt ? ' · '+exact(amt)+' '+S.currency : ''}</button>
       <div class="hint" style="margin:-2px 0 10px">${acc ? `на ${acc.icon} ${esc(acc.name)} · <u data-act="acc" style="cursor:pointer">изменить счёт</u>` : 'при первом нажатии выберешь счёт'} · с этого дня начнётся новый месяц</div>`;
   return h;
 }
@@ -435,21 +431,22 @@ function pickAccount(title, note, then){
     (el, close) => el.querySelectorAll('[data-pick]').forEach(p => p.onclick = () => { close(); then(item(p.dataset.pick)); }));
 }
 function bindSalary(el, close, i){
-  const pay = acc => {
-    const amt = nextAmount(i);
-    if (!amt) { txSheet({from:i.id, to:acc.id}); return; }
-    const rec = {id:uid(), from:i.id, to:acc.id, amount:amt, date:todayStr(), note:'', ts:Date.now()};
+  const pay = (acc, amt) => {
+    const rec = {id:uid(), from:i.id, to:acc.id, amount:amt, date:todayStr(), note:'', ts:Date.now(), payday:true};
     S.tx.push(rec); viewing = null; save(); render();
     toast(`💼 +${exact(amt)} на «${acc.name}». Начался новый месяц`, () => { S.tx = S.tx.filter(x => x.id!==rec.id); });
   };
   const remember = then => acc => { S.salaryAcc = acc.id; save(); then(acc); };
   const b = el.querySelector('[data-act=pay]');
-  const ask = acc => { const amt = nextAmount(i); if (!amt) return pay(acc);
-    sheet(`<h3>💼 Зачислить зарплату?</h3>
-      <div style="font-size:26px;font-weight:600;margin:4px 0 2px;color:var(--inc)">+${exact(amt)} ${S.currency}</div>
-      <div style="color:var(--muted);font-size:14px;margin-bottom:12px">на ${acc.icon} ${esc(acc.name)} · с сегодняшнего дня начнётся новый месяц, бюджеты обнулятся. Зачислить можно один раз.</div>
+  const ask = acc => {
+    const last = paydays().slice(-1)[0], t = todayStr();
+    const days = last ? Math.round((pd(t) - pd(last)) / 864e5) : null;
+    const warn = last && days < 20 ? `<div class="note" style="background:#e8625a22;border-radius:10px;padding:10px;margin-bottom:10px">⚠️ Прошлая зарплата была ${days===0 ? '<b>сегодня</b>' : `<b>${dayLong(last)}</b> — ${days} ${days%10===1&&days%100!==11?'день':days%10>=2&&days%10<=4&&(days%100<10||days%100>=20)?'дня':'дней'} назад`}. Точно пришла новая?</div>` : '';
+    sheet(`<h3>💼 Зачислить зарплату?</h3>${warn}
+      <label class="field">Сумма (${S.currency})<input id="sa" inputmode="numeric" value="${nextAmount(i) ? exact(nextAmount(i)) : ''}" style="font-size:22px;font-weight:600;color:var(--inc)"></label>
+      <div style="color:var(--muted);font-size:14px;margin-bottom:12px">на ${acc.icon} ${esc(acc.name)} · с сегодняшнего дня начнётся новый месяц, бюджеты обнулятся.</div>
       <button class="btn primary" id="yes" style="text-align:center">Да, зачислить</button><button class="btn" id="no" style="text-align:center">Отмена</button>`,
-      (e2, c2) => { e2.querySelector('#yes').onclick = () => { c2(); pay(acc); }; e2.querySelector('#no').onclick = c2; }); };
+      (e2, c2) => { e2.querySelector('#yes').onclick = () => { const v = +e2.querySelector('#sa').value.replace(/\D/g,''); if (!v) { toast('Введи сумму'); return; } c2(); pay(acc, v); }; e2.querySelector('#no').onclick = c2; }); };
   if (b) b.onclick = () => { close(); const acc = salaryAcc(); acc ? ask(acc) : pickAccount('Куда приходит зарплата?', 'Запомню этот счёт, потом можно поменять', remember(ask)); };
   const gn = el.querySelector('[data-act=gonow]');
   if (gn) gn.onclick = () => { close(); viewing = null; render(); coinMenu(i); };
@@ -507,6 +504,7 @@ function txSheet(t){
       const amount = +digits || 0;
       if (!(amount > 0)) { toast('Введи сумму'); return; }
       const rec = {id: t.id || uid(), from:t.from, to:t.to, amount, date: el.querySelector('#date').value || todayStr(), note: el.querySelector('#note').value.trim(), ts: t.ts || Date.now()};
+      if (t.payday !== undefined) rec.payday = t.payday; else if (!edit && t.from===S.salaryId) rec.payday = false; // вручную — часть текущей зарплаты
       if (edit) { const k = S.tx.findIndex(x=>x.id===t.id), prev = S.tx[k]; S.tx[k] = rec;
         save(); close(); render(); toast('Сохранено', () => { const j = S.tx.findIndex(x=>x.id===rec.id); if (j>=0) S.tx[j] = prev; }); }
       else { S.tx.push(rec);
