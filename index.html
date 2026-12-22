@@ -84,6 +84,12 @@ nav button.on{color:var(--text)}
 .chk{display:flex;gap:10px;align-items:center;margin:10px 0;font-size:14px}
 .chk input{width:20px;height:20px;flex:none;accent-color:var(--inc)}
 nav button[hidden]{display:none}
+.sorthead{position:sticky;top:var(--safe-t);background:var(--bg);z-index:10}
+.sorting .coin .disc{animation:wig .32s ease-in-out infinite alternate}
+.sorting .coin:nth-child(even) .disc{animation-delay:-.16s}
+.sorting .coin.held{opacity:.25}
+@keyframes wig{from{transform:rotate(-2.5deg)}to{transform:rotate(2.5deg)}}
+@media (prefers-reduced-motion:reduce){.sorting .coin .disc{animation:none}}
 .fr .field{min-width:0}
 /* sheet */
 .overlay{position:fixed;inset:0;background:#0009;z-index:40;display:flex;align-items:flex-end;justify-content:center;animation:fade .15s}
@@ -314,7 +320,43 @@ function coinHTML(i){
   if (i.type==='income' && !v && target(i) && cur.b > todayStr()) sub = `<span style="opacity:.6">ждём ${short(target(i))}</span>`;
   return `<div class="coin" data-id="${i.id}"><div class="disc" style="background:${i.color}">${ring(i, isDep(i) ? depProgress(i) : v)}${i.icon}</div><div class="nm">${esc(i.name)}</div><div class="val ${over?'over':''}">${sub}</div></div>`;
 }
+/* ---------- порядок монеток ---------- */
+let sorting = false;
+function renderSort(){
+  const groups = [['Доходы','var(--inc)',S.items.filter(i=>i.type==='income')],['Счета','var(--acc)',regs()],['Депозиты','var(--acc)',deps()],['Расходы','var(--exp)',S.items.filter(i=>i.type==='expense')]].filter(g => g[2].length);
+  $('#app').innerHTML = `<header class="sorthead"><h1>Порядок</h1><button class="mini" id="sdone" style="padding:8px 18px;font-size:15px">Готово</button></header>
+    <p class="hint" style="margin:0 0 10px">Перетащи монетку на новое место. Деньги при этом не переводятся.</p>
+    <div class="sorting">${groups.map(([t,c,l]) => `<section class="zone"><h2><span style="color:${c}">${t}</span></h2><div class="coins">${l.map((i,k) => `<div class="coin" data-s="${i.id}" style="order:${k}"><div class="disc" style="background:${i.color}">${i.icon}</div><div class="nm">${esc(i.name)}</div></div>`).join('')}</div></section>`).join('')}</div>`;
+  $('#sdone').onclick = () => { sorting = false; render(); };
+  document.querySelectorAll('[data-s]').forEach(el => el.addEventListener('pointerdown', e => {
+    if (e.button) return;
+    const all = [...el.parentNode.children], byOrder = () => [...all].sort((a,b) => a.style.order - b.style.order);
+    const ghost = el.querySelector('.disc').cloneNode(true); ghost.classList.add('ghost'); document.body.appendChild(ghost); el.classList.add('held');
+    const place = ev => { ghost.style.left = ev.clientX+'px'; ghost.style.top = ev.clientY+'px'; };
+    place(e);
+    let last = e;
+    const edge = setInterval(() => { // у края экрана подкручиваем страницу
+      const dy = last.clientY > innerHeight-110 ? 10 : last.clientY < 90 ? -10 : 0, y = scrollY;
+      if (dy) { window.scrollBy(0, dy); if (scrollY !== y) move(last); }
+    }, 16);
+    const move = ev => {
+      place(ev); last = ev;
+      const under = document.elementFromPoint(ev.clientX, ev.clientY)?.closest('[data-s]');
+      if (!under || under===el || under.parentNode!==el.parentNode) return;
+      const l = byOrder(), to = l.indexOf(under); l.splice(l.indexOf(el), 1); l.splice(to, 0, el);
+      l.forEach((x,k) => x.style.order = k); // меняем только order: сам элемент под пальцем не трогаем
+    };
+    const up = () => {
+      window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', up); window.removeEventListener('pointercancel', up);
+      clearInterval(edge); ghost.remove(); el.classList.remove('held');
+      const ids = byOrder().map(x => x.dataset.s), set = new Set(ids); let k = 0;
+      S.items = S.items.map(i => set.has(i.id) ? item(ids[k++]) : i); save();
+    };
+    window.addEventListener('pointermove', move); window.addEventListener('pointerup', up); window.addEventListener('pointercancel', up);
+  }));
+}
 function renderHome(){
+  if (sorting) return renderSort();
   const inc = S.items.filter(i=>i.type==='income').reduce((a,i)=>a+coinValue(i),0);
   const exp = S.items.filter(i=>i.type==='expense').reduce((a,i)=>a+coinValue(i),0);
   const sumB = l => l.reduce((a,i)=>a+balance(i),0), bal = sumB(regs()), dp = deps(), now = isNow();
@@ -418,10 +460,11 @@ function coinMenu(i){
   else if (targets.length) body += `<div class="field">Перевести / потратить на</div>` + pick(targets);
   else if (sources.length) body += `<div class="field">Оплатить с</div>` + pick(sources);
   if (i.type==='expense') body += `<button class="btn" data-act="refund">↩️ Возврат денег на счёт</button>`;
-  body += `<button class="btn" data-act="hist">🧾 Операции</button><button class="btn" data-act="edit">✏️ Изменить</button>`;
+  body += `<button class="btn" data-act="hist">🧾 Операции</button><button class="btn" data-act="edit">✏️ Изменить</button><button class="btn" data-act="sort">↕️ Поменять порядок</button>`;
   sheet(body, (el, close) => {
     el.querySelectorAll('[data-pick]').forEach(p => p.onclick = () => { close(); targets.length ? txSheet({from:i.id, to:p.dataset.pick}) : txSheet({from:p.dataset.pick, to:i.id}); });
     el.querySelector('[data-act=edit]').onclick = () => { close(); editItem(i); };
+    el.querySelector('[data-act=sort]').onclick = () => { close(); sorting = true; render(); window.scrollTo(0,0); };
     const rf = el.querySelector('[data-act=refund]'); if (rf) rf.onclick = () => { close(); refundPick(i); };
     if (isSal) bindSalary(el, close, i);
     if (isDep(i)) bindDep(el, close, i);
@@ -1116,7 +1159,7 @@ function renderSettings(){
   $('#rst').onclick = () => { if (confirm('Удалить все данные и начать заново?')) { S = defaults(); save(); toast('Сброшено'); render(); } };
 }
 
-document.querySelectorAll('#nav button').forEach(b => b.onclick = () => { tab = b.dataset.tab; if (tab!=='history') histFilter=null; render(); window.scrollTo(0,0); });
+document.querySelectorAll('#nav button').forEach(b => b.onclick = () => { tab = b.dataset.tab; sorting = false; if (tab!=='history') histFilter=null; render(); window.scrollTo(0,0); });
 render();
 if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
   navigator.serviceWorker.register('sw.js', {updateViaCache: 'none'}).then(reg => {
