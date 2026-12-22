@@ -75,6 +75,16 @@ nav button.on{color:var(--text)}
 .set button,.btn{display:block;width:100%;text-align:left;background:var(--panel2);border:0;border-radius:10px;padding:12px;margin:6px 0;cursor:pointer}
 .btn.primary{background:var(--accent);text-align:center;font-weight:600}
 .btn.danger{color:var(--exp)}
+.btn.primary{text-align:center}
+.mini{background:var(--accent);border:0;border-radius:14px;padding:6px 12px;font-size:13px;font-weight:600;cursor:pointer;flex:none}
+.daily{background:var(--panel);border-radius:12px;padding:10px 12px;margin:-4px 0 12px;cursor:pointer}
+.daily div{display:flex;justify-content:space-between;align-items:baseline;gap:8px}
+.daily b{font-size:19px;white-space:nowrap}
+.daily small{color:var(--muted);font-size:12px}
+.chk{display:flex;gap:10px;align-items:center;margin:10px 0;font-size:14px}
+.chk input{width:20px;height:20px;flex:none;accent-color:var(--inc)}
+nav button[hidden]{display:none}
+.fr .field{min-width:0}
 /* sheet */
 .overlay{position:fixed;inset:0;background:#0009;z-index:40;display:flex;align-items:flex-end;justify-content:center;animation:fade .15s}
 .sheet{background:var(--panel);width:100%;max-width:560px;border-radius:18px 18px 0 0;padding:16px 16px calc(16px + var(--safe-b));max-height:86vh;overflow:auto;animation:up .18s ease-out}
@@ -125,6 +135,7 @@ nav button.on{color:var(--text)}
   <button data-tab="home" class="on"><span>🪙</span>Главная</button>
   <button data-tab="history"><span>🧾</span>История</button>
   <button data-tab="stats"><span>📊</span>Отчёты</button>
+  <button data-tab="car" hidden><span>🚗</span>Машина</button>
   <button data-tab="settings"><span>⚙️</span>Настройки</button>
 </nav>
 <script>
@@ -264,8 +275,9 @@ function toast(msg, undo){
 /* ---------- render ---------- */
 function render(){
   cur = periodOf(viewing || todayStr());
+  $('#nav [data-tab=car]').hidden = !carOn(); if (tab==='car' && !carOn()) tab = 'home';
   document.querySelectorAll('#nav button').forEach(b => b.classList.toggle('on', b.dataset.tab===tab));
-  ({home:renderHome, history:renderHistory, stats:renderStats, settings:renderSettings})[tab]();
+  ({home:renderHome, history:renderHistory, stats:renderStats, car:renderCar, settings:renderSettings})[tab]();
 }
 function monthHeader(title){
   return `<header><h1>${title}</h1><div class="month"><button data-m="-1">‹</button><span>${periodLabel(cur)}</span><button data-m="1">›</button></div></header>`;
@@ -284,7 +296,7 @@ function expected(i){
   return before ? i.plan : i.firstPlan;
 }
 function nextAmount(i){ return !i.plan ? 0 : (i.firstPlan && !S.tx.some(t => t.from===i.id)) ? i.firstPlan : i.plan; }
-function target(i){ return i.type==='expense' ? (i.budget||0) : i.type==='income' ? expected(i) : 0; }
+function target(i){ return i.type==='expense' ? (i.budget||0) : i.type==='income' ? expected(i) : isDep(i) ? (i.goal||0) : 0; }
 function ring(i, value){
   const goal = target(i);
   if (!goal) return '';
@@ -297,19 +309,28 @@ function coinHTML(i){
   const v = coinValue(i);
   let sub = short(v);
   let over = false;
+  if (isDep(i) && i.goal) sub = short(depProgress(i))+' / '+short(i.goal);
   if (i.type==='expense' && target(i)){ sub = short(v)+' / '+short(target(i)); over = v > target(i); }
   if (i.type==='income' && !v && target(i) && cur.b > todayStr()) sub = `<span style="opacity:.6">ждём ${short(target(i))}</span>`;
-  return `<div class="coin" data-id="${i.id}"><div class="disc" style="background:${i.color}">${ring(i,v)}${i.icon}</div><div class="nm">${esc(i.name)}</div><div class="val ${over?'over':''}">${sub}</div></div>`;
+  return `<div class="coin" data-id="${i.id}"><div class="disc" style="background:${i.color}">${ring(i, isDep(i) ? depProgress(i) : v)}${i.icon}</div><div class="nm">${esc(i.name)}</div><div class="val ${over?'over':''}">${sub}</div></div>`;
 }
 function renderHome(){
   const inc = S.items.filter(i=>i.type==='income').reduce((a,i)=>a+coinValue(i),0);
   const exp = S.items.filter(i=>i.type==='expense').reduce((a,i)=>a+coinValue(i),0);
-  const bal = S.items.filter(i=>i.type==='account').reduce((a,i)=>a+balance(i),0);
+  const sumB = l => l.reduce((a,i)=>a+balance(i),0), bal = sumB(regs()), dp = deps(), now = isNow();
   let h = monthHeader('Монетки');
-  h += `<div class="summary">${tile('Доход',inc,'var(--inc)')}${tile('Баланс',bal,'var(--text)')}${tile('Расход ›',exp,'var(--exp)','data-exps style="cursor:pointer"')}</div>`;
+  const tI = tile('Доход',inc,'var(--inc)'), tB = tile('Баланс',bal,'var(--text)'), tE = tile('Расход ›',exp,'var(--exp)','data-exps style="cursor:pointer"');
+  h += dp.length ? `<div class="summary" style="grid-template-columns:repeat(2,minmax(0,1fr))">${tB}${tile('Депозиты',sumB(dp),'var(--acc)')}${tI}${tE}</div>` : `<div class="summary">${tI}${tB}${tE}</div>`;
+  if (now) h += dailyHTML();
+  if (now && backupDue()) h += `<div class="card"><h3>💾 Сохранить копию данных?</h3><div class="note">Всё хранится только на этом телефоне. С копией ничего не потеряется.</div><div class="fr"><button class="btn primary" id="bkY">Сохранить</button><button class="btn" id="bkN" style="text-align:center">Позже</button></div></div>`;
+  if (now && carOn()) h += remList().filter(x => x.soon).map(x => `<div class="daily" data-gocar style="margin-top:0"><div><span>🚗 ${esc(x.r.name)}</span></div><small style="color:${x.over?'var(--exp)':'var(--acc)'}">${x.txt} ›</small></div>`).join('');
   for (const type of ['income','account','expense']){
-    const its = S.items.filter(i=>i.type===type);
+    const its = type==='account' ? [...regs(), ...dp] : S.items.filter(i=>i.type===type);
     h += `<section class="zone"><h2 ${type==='expense'?'data-exps style="cursor:pointer"':''}><span style="color:${TYPE[type].c}">${TYPE[type].t}</span>${type==='expense'?`<span>${exp>0?'−':''}${exact(exp)} ›</span>`:''}</h2><div class="coins">${its.map(coinHTML).join('')}<div class="coin add" data-add="${type}"><div class="disc">+</div><div class="nm">&nbsp;</div></div></div></section>`;
+  }
+  if (now){
+    const up = unpaid();
+    h += `<section class="zone" style="padding-bottom:10px"><h2 data-pays style="cursor:pointer"><span style="color:var(--accent)">Платежи</span><span>${up.length ? 'осталось '+exact(up.reduce((a,x)=>a+x.p.amount,0)) : pays().length ? '✓ всё оплачено' : 'добавить'} ›</span></h2>${up.slice(0,3).map(payRow).join('')}${up.length>3?`<div class="hint" data-pays style="cursor:pointer">ещё ${up.length-3} ›</div>`:''}</section>`;
   }
   if (!S.tx.length && !S.welcomed) h += `<div class="card" id="welcome"><h3>👋 Добро пожаловать</h3><div class="note">Это базовые категории — нажми на монетку, чтобы переименовать, задать лимит или удалить. «+» — добавить свою. У зарплаты можно указать ожидаемую сумму.<br>Все данные хранятся только на этом телефоне.</div><button class="btn" id="wok" style="text-align:center">Понятно</button></div>`;
   h += `<p class="hint">Перетащи монетку: доход → счёт → расход. Расход → счёт — возврат. Нажми на монетку — меню.</p>`;
@@ -317,6 +338,10 @@ function renderHome(){
   bindMonth();
   document.querySelectorAll('[data-add]').forEach(b => b.onclick = () => editItem(null, b.dataset.add));
   document.querySelectorAll('[data-exps]').forEach(b => b.onclick = expenseSummary);
+  document.querySelectorAll('[data-pays]').forEach(b => b.onclick = paySheet); bindPayRows($('#app'));
+  const dy = $('[data-daily]'); if (dy) dy.onclick = dailySheet;
+  document.querySelectorAll('[data-gocar]').forEach(b => b.onclick = () => { tab = 'car'; render(); window.scrollTo(0,0); });
+  const by = $('#bkY'); if (by) { by.onclick = exportJSON; $('#bkN').onclick = () => { S.backupLater = addDay(todayStr(), 3); save(); render(); toast('Напомню через 3 дня'); }; }
   const wk = $('#wok'); if (wk) wk.onclick = () => { S.welcomed = true; save(); render(); };
   document.querySelectorAll('.coin[data-id]').forEach(bindDrag);
 }
@@ -377,13 +402,14 @@ function expenseSummary(){
 }
 function coinMenu(i){
   const v = coinValue(i);
-  const label = i.type==='account' ? 'Баланс' : i.type==='income' ? 'Получено за месяц' : 'Потрачено за месяц';
+  const label = isDep(i) ? 'На депозите' : i.type==='account' ? 'Баланс' : i.type==='income' ? 'Получено за месяц' : 'Потрачено за месяц';
   const targets = i.type==='expense' ? [] : S.items.filter(t => canMove(i,t) && !isRefund(i,t));
   const sources = S.items.filter(s => canMove(s,i) && !isRefund(s,i));
   const pick = (list) => `<div class="targets">${list.map(t=>`<div class="coin" data-pick="${t.id}"><div class="disc" style="background:${t.color}">${t.icon}</div><div class="nm">${esc(t.name)}</div></div>`).join('')}</div>`;
   let body = `<h3><span class="disc" style="background:${i.color};width:32px;height:32px;font-size:16px;display:grid;place-items:center;border-radius:50%">${i.icon}</span>${esc(i.name)}</h3>
     <div style="color:var(--muted);font-size:13px">${label}</div><div style="font-size:24px;font-weight:600;margin-bottom:8px">${fmt(v)}</div>`;
   const isSal = i.id===S.salaryId;
+  if (isDep(i)) body += depBlock(i);
   if (isSal) body += salaryBlock(i);
   else if (i.type==='income' && i.plan) body += `<div style="color:var(--muted);font-size:13px;margin-bottom:8px">Ожидается в этом месяце: ${fmt(expected(i))}</div>`;
   if (i.type==='expense' && i.budget) body += `<div style="color:var(--muted);font-size:13px;margin-bottom:8px">Бюджет ${fmt(i.budget)} · осталось ${fmt(i.budget - v)}</div>`;
@@ -398,6 +424,7 @@ function coinMenu(i){
     el.querySelector('[data-act=edit]').onclick = () => { close(); editItem(i); };
     const rf = el.querySelector('[data-act=refund]'); if (rf) rf.onclick = () => { close(); refundPick(i); };
     if (isSal) bindSalary(el, close, i);
+    if (isDep(i)) bindDep(el, close, i);
     const ai = el.querySelector('[data-act=addinc]');
     if (ai) ai.onclick = () => { close(); const accs = S.items.filter(a => a.type==='account');
       accs.length===1 ? txSheet({from:i.id, to:accs[0].id}) : pickAccount(`＋ ${esc(i.name)}`, 'На какой счёт пришли деньги?', acc => txSheet({from:i.id, to:acc.id})); };
@@ -424,8 +451,7 @@ function salaryBlock(i){
       <div class="hint" style="margin:-2px 0 10px">${acc ? `на ${acc.icon} ${esc(acc.name)} · <u data-act="acc" style="cursor:pointer">изменить счёт</u>` : 'при первом нажатии выберешь счёт'} · с этого дня начнётся новый месяц</div>`;
   return h;
 }
-function pickAccount(title, note, then){
-  const accs = S.items.filter(a => a.type==='account');
+function pickAccount(title, note, then, accs = S.items.filter(a => a.type==='account')){
   sheet(`<h3>${title}</h3>${note ? `<div class="field">${note}</div>` : ''}
     <div class="targets">${accs.map(t=>`<div class="coin" data-pick="${t.id}"><div class="disc" style="background:${t.color}">${t.icon}</div><div class="nm">${esc(t.name)}</div></div>`).join('')}</div>`,
     (el, close) => el.querySelectorAll('[data-pick]').forEach(p => p.onclick = () => { close(); then(item(p.dataset.pick)); }));
@@ -447,11 +473,11 @@ function bindSalary(el, close, i){
       <div style="color:var(--muted);font-size:14px;margin-bottom:12px">на ${acc.icon} ${esc(acc.name)} · с сегодняшнего дня начнётся новый месяц, бюджеты обнулятся.</div>
       <button class="btn primary" id="yes" style="text-align:center">Да, зачислить</button><button class="btn" id="no" style="text-align:center">Отмена</button>`,
       (e2, c2) => { e2.querySelector('#yes').onclick = () => { const v = +e2.querySelector('#sa').value.replace(/\D/g,''); if (!v) { toast('Введи сумму'); return; } c2(); pay(acc, v); }; e2.querySelector('#no').onclick = c2; }); };
-  if (b) b.onclick = () => { close(); const acc = salaryAcc(); acc ? ask(acc) : pickAccount('Куда приходит зарплата?', 'Запомню этот счёт, потом можно поменять', remember(ask)); };
+  if (b) b.onclick = () => { close(); const acc = salaryAcc(); acc ? ask(acc) : pickAccount('Куда приходит зарплата?', 'Запомню этот счёт, потом можно поменять', remember(ask), regs()); };
   const gn = el.querySelector('[data-act=gonow]');
   if (gn) gn.onclick = () => { close(); viewing = null; render(); coinMenu(i); };
   const ch = el.querySelector('[data-act=acc]');
-  if (ch) ch.onclick = () => { close(); pickAccount('Куда приходит зарплата?', 'Запомню этот счёт', remember(() => coinMenu(i))); };
+  if (ch) ch.onclick = () => { close(); pickAccount('Куда приходит зарплата?', 'Запомню этот счёт', remember(() => coinMenu(i)), regs()); };
   const mn = el.querySelector('[data-act=manual]');
   if (mn) mn.onclick = () => { close(); pickAccount('Зарплата — на какой счёт?', 'Дальше можно указать сумму и дату', acc => txSheet({from:i.id, to:acc.id})); };
   const un = el.querySelector('[data-act=unpay]');
@@ -477,8 +503,10 @@ function confirmRefund(from, to){
 }
 function txSheet(t){
   const edit = !!t.id;
+  if (!edit && carOn() && t.to===S.car.cat && !t.car) return carPick(id => txSheet({...t, car:id}));
+  const isCar = carTx(t), linked = edit && t.pay && pays().find(p => p.id===t.pay);
   const from = item(t.from), to = item(t.to);
-  let digits = String(Math.round(edit ? t.amount : (from.type==='income' ? nextAmount(from) : 0)) || '');
+  let digits = String(Math.round(edit || t.amount ? t.amount : (from.type==='income' ? nextAmount(from) : 0)) || '');
   let fresh = !!digits; // подставленная сумма: первая цифра её заменит
   const disc = x => `<div><div class="disc" style="background:${x.color}">${x.icon}</div><small>${esc(x.name)}</small></div>`;
   const keys = ['1','2','3','4','5','6','7','8','9','000','0','⌫'];
@@ -487,11 +515,18 @@ function txSheet(t){
     <div class="amount" id="amt">0</div>
     <div class="fr"><label class="field">Дата<input type="date" id="date" value="${edit ? t.date : todayStr()}"></label>
     <label class="field">Комментарий<input id="note" value="${esc(t.note||'')}" placeholder="необязательно"></label></div>
+    ${isCar ? `<div class="fr"><label class="field">На что<select id="ct" style="width:100%">${carType(t.car)?'':'<option value="">Без категории</option>'}${S.car.types.map(x=>`<option value="${x.id}" ${x.id===t.car?'selected':''}>${esc(x.icon)} ${esc(x.name)}</option>`).join('')}</select></label>
+      <label class="field">Пробег, км<input id="ckm" inputmode="numeric" value="${t.km?exact(t.km):''}" placeholder="${S.car.km?exact(S.car.km):'—'}" style="width:100%"></label>
+      <label class="field" id="clw">Литры<input id="cl" inputmode="decimal" value="${t.liters?String(t.liters).replace('.',','):''}" placeholder="—" style="width:100%"></label></div>` : ''}
     <div class="keys">${keys.map(k=>`<button data-k="${k}">${k}</button>`).join('')}</div>
-    <button class="btn primary" id="ok" style="margin-top:10px">${edit?'Сохранить':refund?'Вернуть':'Готово'}</button>
+    <button class="btn primary" id="ok" style="margin-top:10px">${edit?'Сохранить':refund?'Вернуть':t.pay?'Оплатить':'Готово'}</button>
+    ${linked?`<button class="btn" id="unlink">✓ Платёж «${esc(linked.name)}» · отвязать</button>`:''}
     ${edit?'<button class="btn danger" id="del" style="text-align:center">Удалить операцию</button>':''}`;
   sheet(html, (el, close) => {
     const amt = el.querySelector('#amt');
+    const ct = el.querySelector('#ct'), lit = () => { el.querySelector('#clw').hidden = ct.value!=='fuel'; el.querySelector('#clw').style.display = ct.value==='fuel' ? '' : 'none'; };
+    if (ct) { ct.onchange = lit; lit(); }
+    const ul = el.querySelector('#unlink'); if (ul) ul.onclick = () => { const x = S.tx.find(y=>y.id===t.id), pp = x.pay, pd0 = x.payDue; delete x.pay; delete x.payDue; save(); close(); render(); toast('Отвязано, платёж снова не оплачен', () => { x.pay = pp; x.payDue = pd0; }); };
     const show = () => { amt.textContent = (+digits || 0).toLocaleString('ru-RU') + ' ' + S.currency; amt.classList.toggle('pre', fresh); };
     const press = k => {
       if (k==='⌫') { digits = fresh ? '' : digits.slice(0,-1); }
@@ -503,12 +538,16 @@ function txSheet(t){
     const submit = () => {
       const amount = +digits || 0;
       if (!(amount > 0)) { toast('Введи сумму'); return; }
-      const rec = {id: t.id || uid(), from:t.from, to:t.to, amount, date: el.querySelector('#date').value || todayStr(), note: el.querySelector('#note').value.trim(), ts: t.ts || Date.now()};
+      const rec = {...t, id: t.id || uid(), from:t.from, to:t.to, amount, date: el.querySelector('#date').value || todayStr(), note: el.querySelector('#note').value.trim(), ts: t.ts || Date.now()};
       if (t.payday !== undefined) rec.payday = t.payday; else if (!edit && t.from===S.salaryId) rec.payday = false; // вручную — часть текущей зарплаты
+      const km0 = S.car?.km;
+      if (isCar) { const km = digitsOf(el.querySelector('#ckm').value), l = ct.value==='fuel' ? parseFloat(el.querySelector('#cl').value.replace(',','.')) || 0 : 0;
+        delete rec.car; delete rec.km; delete rec.liters; if (ct.value) rec.car = ct.value; if (km) rec.km = km; if (l) rec.liters = l; if (km > (S.car.km||0)) S.car.km = km; }
       if (edit) { const k = S.tx.findIndex(x=>x.id===t.id), prev = S.tx[k]; S.tx[k] = rec;
         save(); close(); render(); toast('Сохранено', () => { const j = S.tx.findIndex(x=>x.id===rec.id); if (j>=0) S.tx[j] = prev; }); }
       else { S.tx.push(rec);
-        save(); close(); render(); toast(`${refund?'↩️ ':''}${from.name} → ${to.name}: ${fmt(amount)}`, () => { S.tx = S.tx.filter(x=>x.id!==rec.id); }); }
+        save(); close(); render(); toast(`${refund?'↩️ ':''}${from.name} → ${to.name}: ${fmt(amount)}`, () => { S.tx = S.tx.filter(x=>x.id!==rec.id); if (S.car) S.car.km = km0; });
+        if (to.type==='expense' && !rec.pay) askPay(rec); }
     };
     el.querySelector('#ok').onclick = submit;
     if (edit) el.querySelector('#del').onclick = () => { if (confirm('Удалить операцию?')) { const old = S.tx.find(x=>x.id===t.id); S.tx = S.tx.filter(x=>x.id!==t.id); save(); close(); render(); toast('Операция удалена', () => { S.tx.push(old); }); } };
@@ -534,11 +573,19 @@ function editItem(i, type){
     ${it.type==='income' ? `<label class="field">Ожидаемая сумма в месяц (${S.currency}, 0 — не задано)<input id="pl" inputmode="decimal" value="${it.plan||''}"></label>${it.firstPlan && !S.tx.some(t=>t.from===it.id) ? `<label class="field">Первая выплата (${S.currency})<input id="fpl" inputmode="decimal" value="${it.firstPlan}"></label>` : ''}` : ''}
     ${it.type==='income' ? `<label style="display:flex;gap:10px;align-items:center;margin:10px 0;font-size:14px"><input type="checkbox" id="sal" ${S.salaryId && S.salaryId===it.id?'checked':''} style="width:20px;height:20px;accent-color:var(--inc)">Это зарплата — с неё начинается новый месяц</label>` : ''}
     ${it.type==='account' ? `<label class="field">Начальный баланс (${S.currency})<input id="ini" inputmode="decimal" value="${it.initial||''}"></label>` : ''}
+    ${it.type==='account' ? `<label class="chk"><input type="checkbox" id="dep" ${it.dep?'checked':''}>Это депозит: накопления, в баланс не входит</label>
+      <div id="depf"><div class="fr"><label class="field">Цель, сумма<input id="dg" inputmode="numeric" value="${it.goal?exact(it.goal):''}" placeholder="необязательно" style="width:100%"></label><label class="field">К какой дате<input id="dd" type="date" value="${it.goalDate||''}" style="width:100%"></label></div>
+      <label class="field">Откладывать в месяц (${S.currency})<input id="dp" inputmode="numeric" value="${it.plan?exact(it.plan):''}" placeholder="0"></label>
+      <label class="field">На что копишь: траты из этой категории тоже идут в счёт цели<select id="dc"><option value="">Не связывать</option>${S.items.filter(c=>c.type==='expense').map(c=>`<option value="${c.id}" ${c.id===it.cat?'selected':''}>${c.icon} ${esc(c.name)}</option>`).join('')}</select></label></div>` : ''}
     <div class="field">Иконка</div><div class="emojis">${EMOJIS.map(e=>`<button data-e="${e}" class="${e===it.icon?'on':''}">${e}</button>`).join('')}</div>
     <div class="field">Цвет</div><div class="colors">${COLORS.map(c=>`<button data-c="${c}" style="background:${c}" class="${c===it.color?'on':''}"></button>`).join('')}</div>
     <button class="btn primary" id="ok" style="margin-top:14px">Сохранить</button>
+    ${!isNew && it.type==='expense' ? '<button class="btn" id="mkdep">🏦 Это накопления: сделать депозитом</button>' : ''}
     ${isNew ? '' : '<button class="btn danger" id="del" style="text-align:center">Удалить</button>'}`;
   sheet(html, (el, close) => {
+    const dep = el.querySelector('#dep'), md = el.querySelector('#mkdep');
+    if (dep) { const f = () => { el.querySelector('#depf').style.display = dep.checked ? '' : 'none'; }; dep.onchange = f; f(); }
+    if (md) md.onclick = () => { close(); makeDeposit(i); };
     el.querySelectorAll('[data-e]').forEach(b => b.onclick = () => { it.icon=b.dataset.e; el.querySelectorAll('[data-e]').forEach(x=>x.classList.toggle('on',x===b)); });
     el.querySelectorAll('[data-c]').forEach(b => b.onclick = () => { it.color=b.dataset.c; el.querySelectorAll('[data-c]').forEach(x=>x.classList.toggle('on',x===b)); });
     if (isNew) setTimeout(()=>el.querySelector('#nm').focus(), 200);
@@ -546,7 +593,13 @@ function editItem(i, type){
       it.name = el.querySelector('#nm').value.trim(); if (!it.name) { toast('Введи название'); return; }
       const num = s => parseFloat(String(s).replace(/\s/g,'').replace(',','.')) || 0;
       if (it.type==='expense') it.budget = num(el.querySelector('#bd').value);
-      if (it.type==='account') it.initial = num(el.querySelector('#ini').value);
+      if (it.type==='account') { it.initial = num(el.querySelector('#ini').value);
+        if (dep.checked) { const plan = digitsOf(el.querySelector('#dp').value), cat = el.querySelector('#dc').value;
+          if (!it.dep || (plan && !it.plan)) it.planAfter = nowP().a;
+          if (cat !== (it.cat||'')) it.goalFrom = todayStr();
+          Object.assign(it, {dep:true, goal:digitsOf(el.querySelector('#dg').value), goalDate:el.querySelector('#dd').value, plan, cat}); }
+        else delete it.dep;
+      }
       if (it.type==='income') { it.plan = num(el.querySelector('#pl').value); const f = el.querySelector('#fpl'); if (f) it.firstPlan = num(f.value); }
       if (isNew) { it.id = uid(); S.items.push(it); } else S.items[S.items.findIndex(x=>x.id===it.id)] = it;
       const sl = el.querySelector('#sal');
@@ -556,10 +609,328 @@ function editItem(i, type){
     if (!isNew) el.querySelector('#del').onclick = () => {
       const n = S.tx.filter(t=>t.from===it.id||t.to===it.id).length;
       if (!confirm(n ? `Удалить «${it.name}» и ${n} связанных операций?` : `Удалить «${it.name}»?`)) return;
+      if (S.pays) S.pays = S.pays.filter(p => p.cat!==it.id);
+      S.items.forEach(x => { if (x.cat===it.id) x.cat = ''; });
       S.items = S.items.filter(x=>x.id!==it.id); S.tx = S.tx.filter(t=>t.from!==it.id && t.to!==it.id);
       save(); close(); render();
     };
   });
+}
+
+/* ---------- депозиты ---------- */
+const isDep = i => i?.type==='account' && !!i.dep;
+const deps = () => S.items.filter(isDep);
+const regs = () => S.items.filter(i => i.type==='account' && !i.dep);
+const digitsOf = s => +String(s).replace(/\D/g,'') || 0;
+const nowP = () => periodOf(todayStr());
+const plural = (n, a, b, c) => n%10===1 && n%100!==11 ? a : n%10>=2 && n%10<=4 && (n%100<10 || n%100>=20) ? b : c;
+const daysBetween = (a, b) => Math.round((pd(b) - pd(a)) / 864e5);
+const dayShort = s => pd(s).toLocaleDateString('ru-RU', {day:'numeric', month:'short'}).replace('.', '');
+const netTo = (id, f) => S.tx.filter(f).reduce((a,t) => a + (t.to===id ? t.amount : t.from===id ? -t.amount : 0), 0);
+function depPaid(d){ return d.cat ? Math.max(0, netTo(d.cat, t => t.date >= (d.goalFrom||''))) : 0; } // уже оплачено на цель
+const depProgress = d => balance(d) + depPaid(d);
+function depSaved(d, p){ // отложено за период: пополнения минус снятия обратно на счета
+  return S.tx.filter(t => t.date >= p.a && t.date < p.b).reduce((a,t) =>
+    a + (t.to===d.id && item(t.from)?.type!=='expense' ? t.amount : t.from===d.id && item(t.to)?.type==='account' ? -t.amount : 0), 0);
+}
+const depActive = (d, p) => !!d.plan && p.a > (d.planAfter||''); // план действует со следующей зарплаты после создания
+const depDue = (d, p=nowP()) => depActive(d, p) ? Math.min(d.plan, Math.max(0, d.plan - depSaved(d, p))) : 0;
+function depBlock(d){
+  const p = nowP(), bal = balance(d), paid = depPaid(d), pr = bal + paid;
+  let h = '';
+  if (d.goal){
+    const left = Math.max(0, d.goal - pr);
+    h += `<div class="bar" style="margin:0 0 6px"><i style="width:${Math.max(0,Math.min(100, pr/d.goal*100))}%;background:${d.color}"></i></div>
+      <div class="note">${left ? `<b>${exact(pr)}</b> из ${exact(d.goal)} · осталось ${exact(left)}` : `🎉 Цель <b>${fmt(d.goal)}</b> набрана`}${paid ? `<br>на депозите ${exact(bal)} · уже оплачено ${exact(paid)}` : ''}</div>`;
+    if (left && d.goalDate){
+      const dn = daysBetween(todayStr(), d.goalDate);
+      h += `<div class="note">${dn > 0 ? `Чтобы успеть к ${dayLong(d.goalDate)} ${pd(d.goalDate).getFullYear()}: <b>${fmt(Math.ceil(left/Math.max(1, Math.round(dn/30.4))))}</b> в месяц` : 'Срок цели прошёл, поменять его можно в «Изменить»'}</div>`;
+    }
+  }
+  if (d.plan) h += `<div class="note">${depActive(d, p) ? `В этом месяце отложено <b>${exact(depSaved(d, p))}</b> из ${exact(d.plan)}` : `План ${fmt(d.plan)} в месяц начнёт действовать со следующ${salaryItem() ? 'ей зарплаты' : 'его месяца'}`}</div>`;
+  h += `<button class="btn primary" data-act="putdep">＋ Отложить</button>`;
+  if (d.goal && paid) h += `<button class="btn" data-act="newgoal">🔄 Начать новую цель</button>`;
+  return h;
+}
+function bindDep(el, close, d){
+  el.querySelector('[data-act=putdep]').onclick = () => { close(); const r = regs(), go = a => txSheet({from:a.id, to:d.id, amount:depDue(d) || undefined});
+    if (!r.length) return toast('Сначала добавь обычный счёт');
+    r.length===1 ? go(r[0]) : pickAccount(`＋ ${esc(d.name)}`, 'С какого счёта отложить?', go, r); };
+  const ng = el.querySelector('[data-act=newgoal]');
+  if (ng) ng.onclick = () => { if (!confirm('Начать новую цель? «Уже оплачено» обнулится, деньги и операции останутся.')) return; const it = item(d.id); it.goalFrom = addDay(todayStr(), 1); save(); close(); render(); editItem(it); };
+}
+// из категории расходов сделать депозит
+function makeDeposit(c){
+  const ops = S.tx.filter(t => t.to===c.id || t.from===c.id).sort((a,b) => b.date.localeCompare(a.date));
+  sheet(`<h3>🏦 «${esc(c.name)}» — это накопления</h3>
+    <div class="note">Появится депозит. Переводы на него не считаются расходом, а лимит станет планом «откладывать в месяц».</div>
+    <label class="field">Уже накоплено (${S.currency})<input id="di" inputmode="numeric" placeholder="0"></label>
+    <label class="field">Откладывать в месяц (${S.currency})<input id="dp" inputmode="numeric" value="${c.budget ? exact(c.budget) : ''}" placeholder="0"></label>
+    <div class="fr"><label class="field">Цель, сумма<input id="dg" inputmode="numeric" placeholder="необязательно" style="width:100%"></label><label class="field">К какой дате<input id="dd" type="date" style="width:100%"></label></div>
+    <label class="chk"><input type="checkbox" id="dk" checked>Оставить и категорию «${esc(c.name)}» для трат, без лимита (например, билеты и отели)</label>
+    ${ops.length ? `<div class="field" style="margin-bottom:0">Отметь, где ты на самом деле откладывал. Эти операции станут переводами на депозит, остальные останутся расходами.</div>
+      ${ops.map(t => `<label class="chk"><input type="checkbox" data-op="${t.id}"><span style="flex:1">${dayShort(t.date)}${t.note ? ' · '+esc(t.note) : ''}</span><b>${t.from===c.id ? '↩️ ' : ''}${exact(t.amount)}</b></label>`).join('')}` : ''}
+    <button class="btn primary" id="ok">Сделать депозитом</button>`, (el, close) => {
+    el.querySelector('#ok').onclick = () => {
+      const prev = JSON.stringify(S), sel = new Set([...el.querySelectorAll('[data-op]:checked')].map(x => x.dataset.op));
+      const d = {id:uid(), type:'account', dep:true, name:c.name, icon:c.icon, color:c.color, initial:digitsOf(el.querySelector('#di').value),
+        plan:digitsOf(el.querySelector('#dp').value), goal:digitsOf(el.querySelector('#dg').value), goalDate:el.querySelector('#dd').value||'', planAfter:nowP().a, goalFrom:''};
+      const busy = sel.size < ops.length || pays().some(p => p.cat===c.id) || S.car?.cat===c.id;
+      const keep = el.querySelector('#dk').checked || busy;
+      S.tx.forEach(t => { if (!sel.has(t.id)) return; if (t.to===c.id) t.to = d.id; else t.from = d.id; ['pay','payDue','car','km','liters'].forEach(k => delete t[k]); });
+      if (keep) { item(c.id).budget = 0; d.cat = c.id; } else S.items = S.items.filter(x => x.id!==c.id);
+      S.items.push(d); save(); close(); render();
+      toast(`Депозит «${d.name}» создан`, () => { S = JSON.parse(prev); });
+    };
+  });
+}
+
+/* ---------- обязательные платежи ---------- */
+const pays = () => S.pays || [];
+const isPaid = (p, due) => S.tx.some(t => t.pay===p.id && t.payDue===due);
+function dues(p, before){ // неоплаченные даты платежа до указанного дня
+  const out = [];
+  for (let n=0; n<600; n++){ const d = addMon(p.start, n); if (d >= before) break; if (!isPaid(p, d) && !(p.skip||[]).includes(d)) out.push(d); }
+  return out;
+}
+function nextDue(p){ for (let n=0; n<600; n++){ const d = addMon(p.start, n); if (!isPaid(p, d) && !(p.skip||[]).includes(d)) return d; } return p.start; }
+// до какого дня растягиваем деньги
+function horizon(){
+  const last = paydays().slice(-1)[0];
+  if (!last) return {date:nowP().b, late:false, sal:false};
+  const date = S.until && S.until.of===last ? S.until.date : addDay(addMon(last, 1), 3);
+  return {date, late:date <= todayStr(), sal:true, last};
+}
+const payWindow = () => { const h = horizon().date, t = addDay(todayStr(), 1); return h > t ? h : t; };
+function unpaid(){ const w = payWindow(); return pays().filter(p => item(p.cat)).flatMap(p => dues(p, w).map(due => ({p, due}))).sort((a,b) => a.due.localeCompare(b.due)); }
+function payRow(x){
+  const c = item(x.p.cat), late = x.due < todayStr();
+  return `<div class="row" data-pay="${x.p.id}" data-due="${x.due}" style="padding:8px 4px"><div class="ic" style="background:${c.color}">${c.icon}</div><div class="mid"><div>${esc(x.p.name)}</div><small style="${late?'color:var(--exp)':''}">${late?'просрочен · ':''}${x.due===todayStr()?'сегодня':dayShort(x.due)} · ${exact(x.p.amount)}</small></div><button class="mini" data-paynow>Оплатить</button></div>`;
+}
+function bindPayRows(root, close=()=>{}){
+  root.querySelectorAll('[data-pay]').forEach(r => { const p = pays().find(x => x.id===r.dataset.pay), due = r.dataset.due;
+    r.onclick = e => { close(); e.target.closest('[data-paynow]') ? payNow(p, due) : editPay(p, due); }; });
+}
+function paySheet(){
+  const list = unpaid(), n = nowP(), w = payWindow();
+  const done = S.tx.filter(t => t.pay && t.date >= n.a && t.date < n.b && pays().some(p => p.id===t.pay));
+  const later = pays().filter(p => item(p.cat) && !list.some(x => x.p===p));
+  sheet(`<h3>Обязательные платежи</h3>
+    ${list.length ? `<div class="note">Осталось оплатить <b>${fmt(list.reduce((a,x)=>a+x.p.amount,0))}</b> до ${dayLong(w)}</div>${list.map(payRow).join('')}` : `<div class="note">${pays().length ? '✓ Всё оплачено' : 'Аренда, связь, подписки: добавь один раз, и платёж будет появляться каждый месяц.'}</div>`}
+    ${done.length ? `<div class="field">Оплачено в этом месяце</div>${done.map(t => `<div class="row" data-donetx="${t.id}" style="padding:8px 4px"><div class="mid"><div>✓ ${esc(pays().find(p=>p.id===t.pay).name)}</div><small>${dayShort(t.date)}</small></div><div class="amt">${exact(t.amount)}</div></div>`).join('')}` : ''}
+    ${later.length ? `<div class="field">Следующие</div>${later.map(p => `<div class="row" data-later="${p.id}" style="padding:8px 4px"><div class="mid"><div>${esc(p.name)}</div><small>${dayShort(nextDue(p))}</small></div><div class="amt">${exact(p.amount)}</div></div>`).join('')}` : ''}
+    <button class="btn primary" id="addp" style="margin-top:12px">＋ Добавить платёж</button>`, (el, close) => {
+    bindPayRows(el, close);
+    el.querySelectorAll('[data-donetx]').forEach(r => r.onclick = () => { close(); txSheet(S.tx.find(t => t.id===r.dataset.donetx)); });
+    el.querySelectorAll('[data-later]').forEach(r => r.onclick = () => { close(); editPay(pays().find(p => p.id===r.dataset.later)); });
+    el.querySelector('#addp').onclick = () => { close(); editPay(null); };
+  });
+}
+function editPay(p, due){
+  const cats = S.items.filter(i => i.type==='expense'), accs = regs();
+  if (!cats.length || !accs.length) return toast('Нужны хотя бы один счёт и одна категория');
+  const date = p ? (due || nextDue(p)) : todayStr();
+  const opts = (l, v) => l.map(i => `<option value="${i.id}" ${i.id===v?'selected':''}>${i.icon} ${esc(i.name)}</option>`).join('');
+  sheet(`<h3>${p ? 'Платёж' : 'Новый платёж'}</h3>
+    <label class="field">Название<input id="pn" maxlength="30" value="${esc(p?.name||'')}" placeholder="Например, интернет"></label>
+    <div class="fr"><label class="field">Сумма (${S.currency})<input id="pa" inputmode="numeric" value="${p ? exact(p.amount) : ''}" style="width:100%"></label><label class="field">Ближайшая дата<input id="ps" type="date" value="${date}" style="width:100%"></label></div>
+    <label class="field">Категория<select id="pc">${opts(cats, p?.cat)}</select></label>
+    <label class="field">С какого счёта<select id="pf">${opts(accs, p?.acc || S.salaryAcc)}</select></label>
+    <div class="hint" style="text-align:left">Повторяется каждый месяц в это же число.</div>
+    <button class="btn primary" id="ok" style="margin-top:12px">Сохранить</button>
+    ${p && due ? `<button class="btn" id="skip">⏭ Пропустить ${dayShort(due)}</button>` : ''}
+    ${p ? '<button class="btn danger" id="del">Удалить платёж</button>' : ''}`, (el, close) => {
+    el.querySelector('#ok').onclick = () => {
+      const name = el.querySelector('#pn').value.trim(), amount = digitsOf(el.querySelector('#pa').value), start = el.querySelector('#ps').value;
+      if (!name) return toast('Введи название'); if (!amount) return toast('Введи сумму'); if (!start) return toast('Выбери дату');
+      const rec = {...(p||{id:uid()}), name, amount, cat:el.querySelector('#pc').value, acc:el.querySelector('#pf').value, start: p && start===date ? p.start : start};
+      S.pays = p ? pays().map(x => x.id===p.id ? rec : x) : [...pays(), rec];
+      save(); close(); render(); toast('Сохранено');
+    };
+    const sk = el.querySelector('#skip'); if (sk) sk.onclick = () => { const x = pays().find(y => y.id===p.id), old = x.skip||[]; x.skip = [...old, due]; save(); close(); render(); toast('Пропущено', () => { x.skip = old; }); };
+    const dl = el.querySelector('#del'); if (dl) dl.onclick = () => { if (!confirm(`Удалить платёж «${p.name}»? Уже записанные расходы останутся.`)) return; const old = S.pays; S.pays = pays().filter(x => x.id!==p.id); save(); close(); render(); toast('Платёж удалён', () => { S.pays = old; }); };
+  });
+}
+function payNow(p, due){
+  const n = nowP(), acc = item(p.acc)?.type==='account' ? p.acc : regs()[0]?.id;
+  if (!acc) return toast('Сначала добавь счёт');
+  const go = () => txSheet({from:acc, to:p.cat, amount:p.amount, pay:p.id, payDue:due});
+  const same = S.tx.filter(t => t.to===p.cat && !t.pay && t.date >= n.a && t.date < n.b).sort((a,b) => Math.abs(a.amount-p.amount) - Math.abs(b.amount-p.amount)).slice(0,5);
+  if (!same.length) return go();
+  sheet(`<h3>Может, уже оплачено?</h3><div class="note">В этом месяце в «${esc(item(p.cat).name)}» уже есть расходы. Если один из них и есть «${esc(p.name)}, ${exact(p.amount)}», нажми на него, и второй раз ничего не спишется.</div>
+    ${same.map(t => `<div class="row" data-same="${t.id}" style="padding:10px 4px"><div class="mid"><div>${esc(t.note || item(p.cat).name)}</div><small>${dayShort(t.date)}</small></div><div class="amt">−${exact(t.amount)}</div></div>`).join('')}
+    <button class="btn primary" id="new" style="margin-top:12px">Нет, оплатить сейчас</button>`, (el, close) => {
+    el.querySelectorAll('[data-same]').forEach(r => r.onclick = () => { close(); linkPay(r.dataset.same, p, due); });
+    el.querySelector('#new').onclick = () => { close(); go(); };
+  });
+}
+function linkPay(txId, p, due){
+  const t = S.tx.find(x => x.id===txId); if (!t) return;
+  t.pay = p.id; t.payDue = due; save(); render();
+  toast(`✓ «${p.name}» оплачен`, () => { const x = S.tx.find(y => y.id===txId); if (x) { delete x.pay; delete x.payDue; } });
+}
+function askPay(rec){ // после обычного перетаскивания: вдруг это платёж
+  const seen = new Set(), list = unpaid().filter(x => x.p.cat===rec.to && !seen.has(x.p.id) && seen.add(x.p.id));
+  if (!list.length) return;
+  sheet(`<h3>Это обязательный платёж?</h3><div class="note">Записано: ${esc(item(rec.to).name)}, <b>${fmt(rec.amount)}</b></div>
+    ${list.map((x,k) => `<button class="btn primary" data-k="${k}">Да, «${esc(x.p.name)}, ${exact(x.p.amount)}» за ${dayShort(x.due)}</button>`).join('')}
+    <button class="btn" id="no" style="text-align:center">Нет, другой расход</button>`, (el, close) => {
+    el.querySelectorAll('[data-k]').forEach(b => b.onclick = () => { const x = list[+b.dataset.k]; close(); linkPay(rec.id, x.p, x.due); });
+    el.querySelector('#no').onclick = close;
+  });
+}
+
+/* ---------- сколько можно тратить в день ---------- */
+function daily(){
+  const t = todayStr(), hz = horizon(), n = nowP();
+  const bal = regs().reduce((a,i) => a+balance(i), 0);
+  const pay = unpaid().reduce((a,x) => a+x.p.amount, 0), sav = deps().reduce((a,d) => a+depDue(d, n), 0);
+  const free = bal - pay - sav, days = Math.max(1, daysBetween(t, hz.date));
+  // обычные траты за сегодня: без платежей и трат с депозитов
+  const since = S.tx.reduce((a,x) => x.payday && x.date===t ? Math.max(a, x.ts) : a, 0); // зарплата сегодня: считаем только после неё
+  const spent = S.tx.filter(x => x.date===t && !x.pay && x.ts >= since).reduce((a,x) => { const f = item(x.from), to = item(x.to);
+    return a + (to?.type==='expense' && !isDep(f) ? x.amount : f?.type==='expense' && !isDep(to) ? -x.amount : 0); }, 0);
+  const per = Math.max(0, (free + spent) / days), fl = v => Math.floor(v/10)*10;
+  return {hz, bal, pay, sav, free, days, spent, per:fl(per), left:fl(per - spent), next:days>1 ? fl(Math.max(0, free)/(days-1)) : 0};
+}
+function dailyHTML(){
+  const d = daily();
+  if (!S.tx.length && !d.bal) return '';
+  const res = d.pay + d.sav, sub = `${d.hz.sal ? 'до зарплаты ~' : 'до конца месяца '}${d.days} ${plural(d.days,'день','дня','дней')}${res ? ` · отложено ${exact(res)}` : ''}`;
+  const box = (l, v, col, s) => `<div class="daily" data-daily><div><span>${l}</span><b style="color:${col}">${v}</b></div><small>${s} ›</small></div>`;
+  if (d.hz.late) return box('Зарплаты ещё нет', '', 'var(--acc)', 'Нажми и выбери, до какого числа растянуть деньги');
+  if (d.free < 0) return box('Не хватает', exact(-d.free)+' '+S.currency, 'var(--exp)', res ? 'на платежи и накопления · '+sub : sub);
+  if (d.left <= 0 && d.spent > 0) return box('На сегодня хватит', d.left < 0 ? '−'+exact(-d.left)+' '+S.currency : '0 '+S.currency, 'var(--acc)', d.days > 1 ? `с завтрашнего дня можно по ${exact(d.next)}` : sub);
+  return box('Сегодня можно потратить', exact(d.left)+' '+S.currency, 'var(--inc)', sub);
+}
+function dailySheet(){
+  const d = daily(), line = (l, v, b) => `<div class="brow"><div class="t"><span>${b?`<b>${l}</b>`:l}</span><b>${v}</b></div></div>`;
+  sheet(`<h3>Сколько можно тратить</h3>
+    ${line(regs().map(i => esc(i.name)).join(' + ') || 'Счета', exact(d.bal))}
+    ${d.pay ? line('Неоплаченные платежи', '−'+exact(d.pay)) : ''}${d.sav ? line('Ещё не отложено на депозиты', '−'+exact(d.sav)) : ''}
+    ${d.spent > 0 ? line('Уже потрачено сегодня', '+'+exact(d.spent)) : ''}
+    ${line('Свободно', exact(d.free + d.spent), 1)}
+    ${d.hz.late ? '' : line(`Делим на ${d.days} ${plural(d.days,'день','дня','дней')}`, exact(d.per)+' в день', 1) + (d.spent ? line('Осталось на сегодня', exact(d.left), 1) : '')}
+    ${d.hz.sal ? `<label class="field">Когда примерно ждать зарплату<input type="date" id="hz" min="${addDay(todayStr(),1)}" value="${d.hz.late ? '' : d.hz.date}"></label>
+      <div class="hint" style="text-align:left">По умолчанию: прошлая зарплата + месяц + 3 дня запаса. Придёт раньше, просто нажми «Пришла новая зарплата».</div>
+      <button class="btn primary" id="ok" style="margin-top:12px">Сохранить дату</button>` : ''}`, (el, close) => {
+    const b = el.querySelector('#ok'); if (b) b.onclick = () => { const v = el.querySelector('#hz').value; if (!v || v <= todayStr()) return toast('Выбери дату позже сегодняшней'); S.until = {of:d.hz.last, date:v}; save(); close(); render(); };
+  });
+}
+
+/* ---------- копия данных ---------- */
+async function exportJSON(){
+  const name = `coinbox-${todayStr()}.json`, text = JSON.stringify(S,null,1);
+  const done = () => { S.lastBackup = todayStr(); save(); if (tab==='home') render(); };
+  try {
+    const file = new File([text], name, {type:'application/json'});
+    if (matchMedia('(pointer:coarse)').matches && navigator.canShare?.({files:[file]})) { await navigator.share({files:[file]}); done(); toast('Копия сохранена'); return; }
+  } catch(e) { if (e.name==='AbortError') return; }
+  const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([text], {type:'application/json'})); a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  done();
+}
+function backupDue(){
+  const t = todayStr(); if (!S.tx.length || (S.backupLater && t < S.backupLater)) return false;
+  if (S.lastBackup) return addMon(S.lastBackup, 1) <= t;
+  return S.tx.reduce((a,x) => x.date < a ? x.date : a, t) <= addDay(t, -7);
+}
+
+/* ---------- машина ---------- */
+const CAR_TYPES = [['fuel','⛽','Бензин'],['service','🔧','ТО и ремонт'],['oil','🛢️','Масло'],['wash','🧼','Мойка'],['park','🅿️','Парковка'],['ins','📄','Страховка'],['fine','🚨','Штраф']];
+const carOn = () => !!(S.car?.on && item(S.car.cat)?.type==='expense');
+const carTx = t => carOn() && (t.to===S.car.cat || t.from===S.car.cat);
+const carType = id => S.car?.types.find(x => x.id===id);
+let carRange = 'm';
+function enableCar(){
+  const cats = S.items.filter(i => i.type==='expense'), guess = cats.find(i => /машин|авто(?!бус)/i.test(i.name));
+  const go = id => { S.car = {types:CAR_TYPES.map(([id,icon,name]) => ({id,icon,name})), rem:[], km:0, ...(S.car||{}), on:true, cat:id}; save(); render(); toast('Вкладка «Машина» включена'); };
+  if (S.car && item(S.car.cat)) return go(S.car.cat);
+  sheet(`<h3>🚗 Вкладка «Машина»</h3><label class="field">Какая категория расходов — машина?<select id="cc">${cats.map(i => `<option value="${i.id}" ${i===guess?'selected':''}>${i.icon} ${esc(i.name)}</option>`).join('')}<option value="" ${guess?'':'selected'}>＋ Создать «Машина»</option></select></label>
+    <button class="btn primary" id="ok">Включить</button>`, (el, close) => { el.querySelector('#ok').onclick = () => { let id = el.querySelector('#cc').value; close();
+      if (!id) { id = uid(); S.items.push({id, type:'expense', name:'Машина', icon:'🚗', color:'#7a8599', budget:0}); } go(id); }; });
+}
+function carPick(then){
+  sheet(`<h3>🚗 На что потратил?</h3><div class="targets">${S.car.types.map(x => `<div class="coin" data-ct="${x.id}" style="cursor:pointer"><div class="disc" style="background:var(--panel2)">${esc(x.icon)}</div><div class="nm">${esc(x.name)}</div></div>`).join('')}
+    <div class="coin add" data-ct="+" style="cursor:pointer"><div class="disc">+</div><div class="nm">Своё</div></div></div>`, (el, close) =>
+    el.querySelectorAll('[data-ct]').forEach(b => b.onclick = () => { close(); b.dataset.ct==='+' ? carTypeSheet(null, then) : then(b.dataset.ct); }));
+}
+function carTypeSheet(x, then){
+  const E = ['🔧','🛞','🔋','🧰','🧽','🛣️','🚦','🅿️','📄','💡','🧾','🎁']; let icon = x?.icon || '🔧';
+  sheet(`<h3>${x ? 'Изменить' : 'Своя категория'}</h3><label class="field">Название<input id="n" maxlength="20" value="${esc(x?.name||'')}" placeholder="Например, шины"></label>
+    <div class="emojis">${E.map(e => `<button data-e="${e}" class="${e===icon?'on':''}">${e}</button>`).join('')}</div><button class="btn primary" id="ok" style="margin-top:14px">Сохранить</button>
+    ${x && x.id!=='fuel' ? '<button class="btn danger" id="del">Удалить</button>' : ''}`, (el, close) => {
+    el.querySelectorAll('[data-e]').forEach(b => b.onclick = () => { icon = b.dataset.e; el.querySelectorAll('[data-e]').forEach(y => y.classList.toggle('on', y===b)); });
+    el.querySelector('#ok').onclick = () => { const name = el.querySelector('#n').value.trim(); if (!name) return toast('Введи название'); let id = x?.id;
+      if (x) Object.assign(carType(id), {name, icon}); else { id = uid(); S.car.types.push({id, icon, name}); } save(); close(); render(); then && then(id); };
+    const d = el.querySelector('#del'); if (d) d.onclick = () => { if (!confirm(`Удалить «${x.name}»? Операции останутся и попадут в «Без категории».`)) return; S.car.types = S.car.types.filter(y => y.id!==x.id); save(); close(); render(); };
+  });
+}
+function carList(range){ const y = addDay(addMon(todayStr(), -12), 1); return S.tx.filter(t => carTx(t) && (range==='m' ? inMonth(t) : t.date >= y)); }
+const carSum = l => l.reduce((a,t) => a + (t.to===S.car.cat ? t.amount : -t.amount), 0);
+const carKey = t => carType(t.car) ? t.car : '';
+function carOps(key){
+  const x = carType(key), list = carList(carRange).filter(t => carKey(t)===key).sort((a,b) => b.date.localeCompare(a.date) || b.ts-a.ts);
+  sheet(`<h3>${x ? esc(x.icon)+' '+esc(x.name) : '❔ Без категории'}</h3>${!x && list.length ? '<div class="note">Нажми на операцию и выбери, на что были потрачены деньги.</div>' : ''}
+    ${list.map(t => `<div class="row" data-o="${t.id}" style="padding:9px 4px"><div class="mid"><div>${esc(t.note || dayLong(t.date))}</div><small>${[t.note && dayShort(t.date), t.km && exact(t.km)+' км', t.liters && t.liters+' л'].filter(Boolean).join(' · ')}</small></div><div class="amt">${t.to===S.car.cat?'−':'+'}${exact(t.amount)}</div></div>`).join('') || '<div class="empty">Пока нет операций</div>'}
+    ${x ? '<button class="btn" id="ed" style="margin-top:12px">✏️ Изменить категорию</button>' : ''}`, (el, close) => {
+    el.querySelectorAll('[data-o]').forEach(r => r.onclick = () => { close(); const t = S.tx.find(y => y.id===r.dataset.o);
+      x ? txSheet(t) : carPick(id => { S.tx.find(y => y.id===t.id).car = id; save(); render(); if (carList(carRange).some(y => !carKey(y))) carOps(''); else toast('Всё разобрано'); }); });
+    const e = el.querySelector('#ed'); if (e) e.onclick = () => { close(); carTypeSheet(x); };
+  });
+}
+function remInfo(r){ // срок по дате и/или пробегу
+  const dl = r.date ? daysBetween(todayStr(), r.date) : null, kl = r.km && S.car.km ? r.km - S.car.km : null;
+  const txt = [dl!==null ? (dl<0 ? `просрочено на ${-dl} ${plural(-dl,'день','дня','дней')}` : dl===0 ? 'сегодня' : dl<=60 ? `через ${dl} ${plural(dl,'день','дня','дней')}` : 'до '+dayLong(r.date)+(r.date.slice(0,4)!==todayStr().slice(0,4)?' '+r.date.slice(0,4):'')) : '', kl!==null ? (kl<0 ? `просрочено на ${exact(-kl)} км` : `через ${exact(kl)} км`) : r.km ? `на ${exact(r.km)} км` : ''].filter(Boolean).join(' · ');
+  const over = (dl!==null && dl<0) || (kl!==null && kl<0), soon = over || (dl!==null && dl<=14) || (kl!==null && kl<=500);
+  return {txt, over, soon, sort:Math.min(dl ?? 1e9, kl!==null ? kl/40 : 1e9)};
+}
+const remList = () => (S.car?.rem||[]).map(r => ({r, ...remInfo(r)})).sort((a,b) => a.sort-b.sort);
+function editRem(r){
+  sheet(`<h3>${r ? esc(r.name) : 'Новое напоминание'}</h3>
+    ${r ? '<button class="btn primary" id="done">✓ Сделано</button>' : `<div class="chips">${['Замена масла','Страховка','ТО','Техосмотр','Шины'].map(n => `<button data-n="${n}">${n}</button>`).join('')}</div>`}
+    <label class="field">Название<input id="rn" maxlength="30" value="${esc(r?.name||'')}"></label>
+    <div class="fr"><label class="field">Дата<input id="rd" type="date" value="${r?.date||''}" style="width:100%"></label><label class="field">или на пробеге, км<input id="rk" inputmode="numeric" value="${r?.km ? exact(r.km) : ''}" style="width:100%"></label></div>
+    <div class="fr"><label class="field">Повторять, мес.<input id="rm" inputmode="numeric" value="${r?.everyM||''}" placeholder="нет" style="width:100%"></label><label class="field">Повторять, км<input id="re" inputmode="numeric" value="${r?.everyKm ? exact(r.everyKm) : ''}" placeholder="нет" style="width:100%"></label></div>
+    <button class="btn ${r?'':'primary'}" id="ok" style="text-align:center">Сохранить</button>${r ? '<button class="btn danger" id="del">Удалить</button>' : ''}`, (el, close) => {
+    const v = s => el.querySelector(s).value;
+    el.querySelectorAll('[data-n]').forEach(b => b.onclick = () => { el.querySelector('#rn').value = b.dataset.n; });
+    el.querySelector('#ok').onclick = () => { const rec = {id:r?.id||uid(), name:v('#rn').trim(), date:v('#rd'), km:digitsOf(v('#rk')), everyM:digitsOf(v('#rm')), everyKm:digitsOf(v('#re'))};
+      if (!rec.name) return toast('Введи название'); if (!rec.date && !rec.km) return toast('Укажи дату или пробег');
+      S.car.rem = r ? S.car.rem.map(x => x.id===r.id ? rec : x) : [...S.car.rem, rec]; save(); close(); render(); };
+    const back = msg => { const old = S.car.rem; return [() => { save(); close(); render(); toast(msg, () => { S.car.rem = old; }); }]; };
+    const d = el.querySelector('#done'); if (d) d.onclick = () => { const [fin] = back(r.everyM || r.everyKm ? 'Отмечено, следующий срок назначен' : 'Отмечено');
+      const nx = {...r, date:r.everyM ? addMon(todayStr(), r.everyM) : '', km:r.everyKm ? (S.car.km || r.km) + r.everyKm : 0};
+      S.car.rem = nx.date || nx.km ? S.car.rem.map(x => x.id===r.id ? nx : x) : S.car.rem.filter(x => x.id!==r.id); fin(); };
+    const dl = el.querySelector('#del'); if (dl) dl.onclick = () => { const [fin] = back('Удалено'); S.car.rem = S.car.rem.filter(x => x.id!==r.id); fin(); };
+  });
+}
+function kmSheet(){
+  sheet(`<h3>Пробег сейчас</h3><label class="field">Километры<input id="k" inputmode="numeric" value="${S.car.km ? exact(S.car.km) : ''}" style="font-size:22px"></label><button class="btn primary" id="ok">Сохранить</button>`, (el, close) => {
+    el.querySelector('#ok').onclick = () => { S.car.km = digitsOf(el.querySelector('#k').value); save(); close(); render(); }; });
+}
+function fuelRate(){ // л/100 км по заправкам, где записаны и литры, и пробег
+  const l = S.tx.filter(t => carTx(t) && t.car==='fuel' && t.km && t.liters).sort((a,b) => a.km-b.km);
+  if (l.length < 2 || l[l.length-1].km <= l[0].km) return 0;
+  return l.slice(1).reduce((a,t) => a+t.liters, 0) / (l[l.length-1].km - l[0].km) * 100;
+}
+function renderCar(){
+  const c = item(S.car.cat), m = carSum(carList('m')), y = carSum(carList('y')), rate = fuelRate(), list = carList(carRange), total = carSum(list), rem = remList();
+  const rows = [...S.car.types.map(x => ({key:x.id, icon:x.icon, name:x.name})), {key:'', icon:'❔', name:'Без категории'}]
+    .map(x => ({...x, v:carSum(list.filter(t => carKey(t)===x.key)), n:list.filter(t => carKey(t)===x.key).length})).filter(x => x.key || x.n).sort((a,b) => b.v-a.v);
+  $('#app').innerHTML = monthHeader('Машина') + `<div class="summary" style="grid-template-columns:repeat(2,minmax(0,1fr))">${tile('За месяц', m, 'var(--exp)')}${tile('За 12 месяцев', y, 'var(--text)')}</div>
+    ${c.budget ? `<div class="card"><div class="brow" style="margin:0"><div class="t"><span>Бюджет на месяц</span><span>${exact(m)} <small>/ ${exact(c.budget)}</small></span></div><div class="bar"><i style="width:${Math.max(0,Math.min(100,m/c.budget*100))}%;background:${m>c.budget?'var(--exp)':c.color}"></i></div></div></div>` : ''}
+    <div class="card"><div class="hd"><h3>Скоро</h3><button class="mini" id="addr">＋ Добавить</button></div>
+      ${rem.map(x => `<div class="row" data-rem="${x.r.id}" style="padding:9px 0"><div class="mid"><div>${esc(x.r.name)}</div><small style="color:${x.over?'var(--exp)':x.soon?'var(--acc)':'var(--muted)'}">${x.txt}</small></div><span style="color:var(--muted)">›</span></div>`).join('') || '<div class="note">Масло, страховка, ТО: добавь срок по дате или пробегу, и я напомню на главном экране.</div>'}</div>
+    <div class="card"><div class="hd"><h3>На что ушло</h3><div class="chips"><button data-cr="m" class="${carRange==='m'?'on':''}">месяц</button><button data-cr="y" class="${carRange==='y'?'on':''}">12 мес</button></div></div>
+      ${rows.map(x => `<div class="row" data-ck="${x.key}" style="padding:8px 0"><div class="ic" style="background:var(--panel2)">${esc(x.icon)}</div><div class="mid"><div>${esc(x.name)}</div>${x.n?`<small>${x.n} ${plural(x.n,'операция','операции','операций')}${total>0&&x.v>0?' · '+Math.round(x.v/total*100)+'%':''}</small>`:''}</div><div class="amt" style="${x.v?'':'color:var(--muted)'}">${x.v>0?'−':x.v<0?'+':''}${exact(Math.abs(x.v))}</div></div>`).join('')}
+      <button class="btn" id="addt" style="text-align:center">＋ Своя категория</button></div>
+    <div class="card"><div class="hd" style="margin:0"><div><h3>Пробег</h3><b style="font-size:18px">${S.car.km ? exact(S.car.km)+' км' : 'не указан'}</b></div><button class="mini" id="km">Обновить</button></div>
+      <div class="note">${rate ? `Расход: <b>${rate.toFixed(1).replace('.',',')} л</b> на 100 км` : 'Записывай пробег и литры на заправках, и здесь появится расход на 100 км.'}</div></div>`;
+  bindMonth();
+  $('#addr').onclick = () => editRem(null); $('#addt').onclick = () => carTypeSheet(null); $('#km').onclick = kmSheet;
+  document.querySelectorAll('[data-rem]').forEach(r => r.onclick = () => editRem(S.car.rem.find(x => x.id===r.dataset.rem)));
+  document.querySelectorAll('[data-cr]').forEach(b => b.onclick = () => { carRange = b.dataset.cr; render(); });
+  document.querySelectorAll('[data-ck]').forEach(r => r.onclick = () => carOps(r.dataset.ck));
 }
 
 /* ---------- history ---------- */
@@ -586,7 +957,7 @@ function renderHistory(){
       const sign = f.type==='income' || rf ? '+' : to.type==='expense' ? '−' : '';
       const col = f.type==='income' || rf ? 'var(--inc)' : to.type==='expense' ? 'var(--text)' : 'var(--muted)';
       const main = rf ? f : to.type==='expense' ? to : f.type==='income' ? f : to;
-      h += `<div class="row" data-tx="${t.id}"><div class="ic" style="background:${main.color}">${main.icon}</div><div class="mid"><div>${rf?'↩️ Возврат: ':''}${esc(f.name)} → ${esc(to.name)}</div><small>${esc(t.note||'')}</small></div><div class="amt" style="color:${col}">${sign}${fmt(t.amount)}</div></div>`;
+      h += `<div class="row" data-tx="${t.id}"><div class="ic" style="background:${main.color}">${main.icon}</div><div class="mid"><div>${rf?'↩️ Возврат: ':''}${esc(f.name)} → ${esc(to.name)}</div><small>${[carTx(t) && carType(t.car) ? esc(carType(t.car).icon+' '+carType(t.car).name) : '', t.pay ? '✓ платёж' : '', esc(t.note||'')].filter(Boolean).join(' · ')}</small></div><div class="amt" style="color:${col}">${sign}${fmt(t.amount)}</div></div>`;
     }
     h += '</div>';
   }
@@ -606,11 +977,13 @@ function renderStats(){
   let h = monthHeader('Отчёты');
   h += `<div class="summary">${tile('Доход',inc,'var(--inc)')}${tile('Расход',total,'var(--exp)')}${tile('Итог',inc-total,'var(--text)')}</div>`;
   const planInc = S.items.filter(i=>i.type==='income').reduce((a,i)=>a+expected(i),0);
-  if (planInc || budget){
-    const diff = planInc - budget;
+  const planSav = deps().reduce((a,d)=>a+(d.plan||0),0), savedNow = deps().reduce((a,d)=>a+depSaved(d, cur),0);
+  if (planInc || budget || planSav){
+    const diff = planInc - budget - planSav;
     h += `<div class="card"><h3>План на месяц</h3>
       <div class="brow"><div class="t"><span>Ожидаемый доход</span><span>${fmt(planInc)}</span></div></div>
       <div class="brow"><div class="t"><span>Сумма бюджетов</span><span>${fmt(budget)}</span></div></div>
+      ${planSav?`<div class="brow"><div class="t"><span>Отложить на депозиты</span><span>${fmt(planSav)}</span></div></div>`:''}
       <div class="brow"><div class="t"><b>${diff>=0?'Останется':'Не хватает'}</b><b style="color:${diff>=0?'var(--inc)':'var(--exp)'}">${fmt(Math.abs(diff))}</b></div></div></div>`;
   }
   // куда ушли деньги
@@ -623,7 +996,7 @@ function renderStats(){
     const pc = v => Math.round(v/base*100), pt = v => Math.round(v/total*100);
     const TIERS = [['🔴 Крупные', 100000, Infinity, 'категории от 100 000'], ['🟡 Средние', 30000, 100000, 'от 30 000 до 100 000'], ['🟢 Мелкие', 0, 30000, 'до 30 000']];
     h += `<div class="card"><h3>Куда ушли деньги</h3>
-      <div class="note">Пришло <b style="color:var(--inc)">${fmt(inc)}</b>, потрачено <b style="color:var(--exp)">${fmt(total)}</b>${inc?` (${Math.round(total/inc*100)}%)`:''}, ${left>=0?'осталось':'не хватило'} <b>${fmt(Math.abs(left))}</b>.</div>
+      <div class="note">Пришло <b style="color:var(--inc)">${fmt(inc)}</b>, потрачено <b style="color:var(--exp)">${fmt(total)}</b>${inc?` (${Math.round(total/inc*100)}%)`:''}, ${left>=0?'осталось':'не хватило'} <b>${fmt(Math.abs(left))}</b>.${savedNow>0?` На депозиты отложено <b style="color:var(--acc)">${fmt(savedNow)}</b>.`:''}</div>
       <div class="stack">${nzw.map(x=>`<i style="width:${x.v/base*100}%;background:${x.i.color}"></i>`).join('')}${left>0?`<i style="width:${left/base*100}%;background:#ffffff22"></i>`:''}</div>
       ${TIERS.map(([name, lo, hi, hint]) => { const g = nzw.filter(x => x.v >= lo && x.v < hi); if (!g.length) return '';
           const gs = g.reduce((a,x)=>a+x.v,0);
@@ -714,6 +1087,7 @@ function renderSettings(){
   <div class="card set">
     <label class="field">Валюта<select id="cur">${['₸','₽','сом','$','€','₴','сўм'].map(c=>`<option ${c===S.currency?'selected':''}>${c}</option>`).join('')}</select></label>
   </div>
+  <div class="card"><h3>Разделы</h3><label class="chk" style="margin:0"><input type="checkbox" id="carOn" ${carOn()?'checked':''}>🚗 Вкладка «Машина»: на что уходят деньги, пробег и сроки</label></div>
   <div class="card set"><h3>Данные</h3>
     <div style="color:var(--muted);font-size:13px">Всё хранится только на этом устройстве. Делай резервную копию время от времени.</div>
     <button id="exp">⬇️ Экспорт (JSON)</button>
@@ -726,7 +1100,8 @@ function renderSettings(){
     iPhone: Safari → «Поделиться» → «На экран Домой».<br>Android: Chrome → ⋮ → «Установить приложение».</div></div>`;
   $('#cur').onchange = e => { S.currency = e.target.value; save(); };
   const dl = (name, text, type) => { const a=document.createElement('a'); a.href=URL.createObjectURL(new Blob([text],{type})); a.download=name; a.click(); setTimeout(()=>URL.revokeObjectURL(a.href),1000); };
-  $('#exp').onclick = () => dl(`coinbox-${todayStr()}.json`, JSON.stringify(S,null,1), 'application/json');
+  $('#carOn').onchange = e => { if (e.target.checked) { e.target.checked = false; enableCar(); } else { S.car.on = false; save(); render(); toast('Вкладка выключена, данные сохранены'); } };
+  $('#exp').onclick = exportJSON;
   $('#csv').onclick = () => {
     const q = s => '"'+String(s).replace(/"/g,'""')+'"';
     const rows = [['Дата','Откуда','Куда','Сумма','Комментарий'].join(';')].concat(
